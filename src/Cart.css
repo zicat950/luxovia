@@ -1,0 +1,47 @@
+/* LUXOVIA shopping bag — all classes prefixed lxc- */
+.lx-root .lxc { max-width: 1240px; padding-top: 36px; padding-bottom: 56px; }
+.lxc h1, .lxc h2 { font-family: var(--lx-serif); font-weight: 400; margin: 0; }
+.lxc h1 { font-size: clamp(30px, 4vw, 48px); }
+.lxc h2 { font-size: 24px; }
+.lxc-muted { color: var(--lx-muted); font-size: 13px; }
+.lxc s { margin-left: 8px; }
+.lxc-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; padding-bottom: 18px; border-bottom: 1px solid var(--lx-text); }
+.lxc-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); gap: clamp(24px, 4vw, 56px); align-items: start; }
+.lxc-lines { list-style: none; margin: 0; padding: 0; }
+.lxc-line { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; gap: 20px; padding: 22px 0; border-bottom: 1px solid var(--lx-border); animation: lxc-in .5s var(--lx-ease) both; }
+.lxc-line.is-leaving { animation: lxc-out .32s var(--lx-ease) forwards; }
+.lxc-thumb { aspect-ratio: 1; background: var(--lx-surface); overflow: hidden; }
+.lxc-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.lxc-info { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.lxc-name { font-family: var(--lx-serif); font-size: 18px; }
+.lxc-qty { display: inline-flex; align-items: center; margin-top: 6px; border: 1px solid var(--lx-border); background: var(--lx-surface); }
+.lxc-qty button { width: 40px; height: 40px; border: 0; background: none; font-size: 18px; }
+.lxc-qty button:disabled { opacity: .25; cursor: not-allowed; }
+.lxc-qty output { min-width: 28px; text-align: center; }
+.lxc-end { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.lxc-confirm { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-size: 13px; animation: lxc-in .25s both; }
+.lxc .lxc-link { padding: 0; border: 0; background: none; font-size: 13px; text-decoration: underline; text-underline-offset: 4px; }
+.lxc .lxc-back { margin-top: 20px; }
+.lxc-summary { position: sticky; top: 120px; margin-top: 22px; padding: 28px; background: #ECE5D8; display: flex; flex-direction: column; gap: 14px; }
+.lxc-summary dl, .lxc-summary p { margin: 0; }
+.lxc-summary dl div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; font-size: 14px; }
+.lxc-summary dd { margin: 0; }
+.lxc-summary dl .lxc-total { border-top: 1px solid var(--lx-text); margin-top: 8px; padding-top: 16px; font-size: 19px; font-weight: 600; }
+.lxc-total dd { animation: lxc-in .35s both; }
+.lxc .lxc-btn { min-height: 52px; padding: 0 30px; border: 1px solid #111; background: #111; color: #fff; font-size: 12px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; transition: background .25s, color .25s; }
+.lxc .lxc-btn:hover { background: transparent; color: #111; }
+.lx-root .lxc-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding-top: 72px; animation: lxc-in .5s both; }
+.lxc-empty svg { width: 90px; fill: none; stroke: var(--lx-text); stroke-width: 1.4; }
+.lxc-empty p { margin: 0 0 10px; }
+@keyframes lxc-in { from { opacity: 0; transform: translateY(12px); } }
+@keyframes lxc-out { to { opacity: 0; transform: translateX(-40px); } }
+@media (max-width: 860px) {
+  .lxc-grid { grid-template-columns: minmax(0, 1fr); }
+  .lxc-summary { position: static; margin-top: 0; padding: 20px; }
+}
+@media (max-width: 560px) {
+  .lxc-line { grid-template-columns: 84px minmax(0, 1fr); gap: 14px; }
+  .lxc-name { font-size: 15px; }
+  .lxc-end { grid-column: 2; flex-direction: row; align-items: center; }
+}
+@media (prefers-reduced-motion: reduce) { .lxc * { animation-duration: .01ms !important; } }

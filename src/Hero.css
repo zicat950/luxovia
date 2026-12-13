@@ -1,0 +1,337 @@
+@import url("https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500&family=Jost:wght@400;500&display=swap");
+
+/* =========================================================
+   PAGE — on desktop the navbar, hero and category strip
+   fill exactly one screen, so the black section is visible
+   without scrolling.
+   ========================================================= */
+.hx-page {
+  --nav-h: clamp(64px, 9vh, 84px);
+  --img-scale: 1.2; /* product image size — raise to 1.25 / 1.3 for even bigger */
+  background: #F3EAE0;
+  color: #111111;
+  font-family: "Jost", system-ui, sans-serif;
+  overflow-x: clip;
+  height: calc(100svh - var(--nav-h));
+  min-height: 480px;
+  display: flex;
+  flex-direction: column;
+}
+.hx-page *, .hx-page *::before, .hx-page *::after { box-sizing: border-box; }
+
+.hx-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ================= HERO ================= */
+.hx-hero {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 0 0 0 clamp(20px, 4.7vw, 90px);
+  display: grid;
+  grid-template-columns: 40% 60%;
+  align-items: center;
+}
+.hx-hero__text {
+  position: relative;
+  z-index: 2;
+  padding-bottom: clamp(4px, 1.5vh, 16px);
+}
+
+.hx-hero__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 1.3vw, 24px);
+  margin: 0 0 clamp(6px, 1.6vh, 16px);
+  font-size: clamp(13px, min(1.15vw, 2.1vh), 19px);
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  color: #292622;
+}
+.hx-hero__line { width: clamp(50px, 5.7vw, 108px); height: 1px; background: #292622; }
+
+.hx-hero__title {
+  font-family: "Playfair Display", Georgia, serif;
+  font-weight: 400;
+  font-size: clamp(44px, min(4.6vw, 8.6vh), 78px);
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  margin: 0 0 clamp(10px, 2vh, 20px);
+  color: #111111;
+}
+.hx-hero__title span { display: block; white-space: nowrap; }
+
+.hx-hero__desc {
+  font-size: clamp(15px, min(1.2vw, 2.25vh), 20px);
+  line-height: 1.5;
+  color: #292622;
+  margin: 0 0 clamp(14px, 3vh, 28px);
+}
+
+.hx-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-width: clamp(160px, 12.5vw, 205px);
+  height: clamp(48px, min(3.6vw, 6.6vh), 62px);
+  padding: 0 28px;
+  background: #000000;
+  color: #FFFFFF;
+  border-radius: 999px;
+  text-decoration: none;
+  font-size: clamp(16px, min(1.3vw, 2.4vh), 21px);
+  font-weight: 500;
+  transition: background 0.3s;
+}
+.hx-btn:hover { background: #292622; }
+.hx-btn__arrow { display: inline-block; transition: transform 0.3s ease; }
+.hx-btn:hover .hx-btn__arrow { transform: translateX(5px); }
+.hx-btn:focus-visible { outline: 2px solid #111111; outline-offset: 4px; }
+
+.hx-trust {
+  list-style: none;
+  padding: 0;
+  margin: clamp(16px, 4.6vh, 44px) 0 0;
+  display: flex;
+  align-items: center;
+}
+.hx-trust li {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 0.9vw, 14px);
+  color: #111111;
+  padding: 2px clamp(14px, 1.6vw, 28px);
+}
+.hx-trust li:first-child { padding-left: 0; }
+.hx-trust li + li { border-left: 1px solid rgba(17, 17, 17, 0.25); }
+.hx-trust svg { width: clamp(24px, min(2vw, 3.6vh), 34px); height: auto; flex-shrink: 0; }
+.hx-trust span {
+  display: block;
+  font-size: clamp(12px, min(0.92vw, 1.7vh), 16px);
+  line-height: 1.3;
+  color: #292622;
+}
+
+/* ---- The single combined product image: large, bleeds up behind
+        the transparent navbar and slightly left, bottom-aligned ---- */
+.hx-hero__visual {
+  position: relative;
+  align-self: stretch;
+  min-height: 0;
+  z-index: 1;
+}
+.hx-hero__img {
+  position: absolute;
+  top: calc(-1 * var(--nav-h));
+  bottom: 0;
+  left: -12%;
+  right: 0;
+  width: 112%;
+  height: calc(100% + var(--nav-h));
+  max-width: none;
+  object-fit: contain;
+  object-position: 60% bottom;
+  transform-origin: 62% 100%;
+  transform: scale(var(--img-scale));
+  animation: hx-float 6s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes hx-float {
+  0%, 100% { transform: scale(var(--img-scale)) translateY(0); }
+  50% { transform: scale(var(--img-scale)) translateY(-6px); }
+}
+
+/* ================= CATEGORY SHOWCASE =================
+   Taller deep-black strip; large, fully visible products
+   gliding right-to-left in a seamless infinite loop. */
+.hx-cats {
+  --card-h: clamp(130px, min(11.5vw, 19vh), 175px); /* product image area height */
+  --card-w: calc(var(--card-h) * 1.18);
+  --gap: clamp(14px, 1.3vw, 24px);
+  --speed: 45s;                                       /* one full loop, lower = faster */
+  flex-shrink: 0;
+  position: relative;
+  z-index: 3;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 38%),
+    #070707;
+  border-radius: clamp(22px, 2.2vw, 36px) clamp(22px, 2.2vw, 36px) 0 0;
+  padding: clamp(14px, 2vh, 22px) 0 clamp(10px, 1.6vh, 18px);
+  box-shadow: 0 -20px 44px -26px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+
+/* ---- Marquee ---- */
+.hx-marquee {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%);
+          mask-image: linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%);
+}
+.hx-marquee__track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: hx-marquee var(--speed) linear infinite;
+}
+/* trailing gap on each group = card gap, so -50% lands on an identical frame */
+.hx-marquee__group {
+  display: flex;
+  gap: var(--gap);
+  padding: 4px var(--gap) 4px 0;
+  margin: 0;
+  list-style: none;
+  flex-shrink: 0;
+}
+@keyframes hx-marquee {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(-50%, 0, 0); }
+}
+
+/* ---- Card ---- */
+.hx-cat { flex: 0 0 var(--card-w); }
+.hx-cat a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(6px, 1vh, 10px);
+  color: #FFFFFF;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.hx-cat__media {
+  position: relative;
+  width: 100%;
+  height: var(--card-h);
+  border-radius: clamp(16px, 1.5vw, 24px);
+  background:
+    radial-gradient(75% 70% at 50% 42%, #2b2926 0%, #1a1917 55%, #111110 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 16px 30px -18px rgba(0, 0, 0, 0.95);
+  overflow: hidden;
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 0.5s ease;
+}
+/* soft glossy sheen */
+.hx-cat__media::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.08) 0%, transparent 34%);
+  pointer-events: none;
+}
+/* full product always visible: the image is pinned to the tile's exact box
+   (position absolute + inset 0), then scaled down to fit with contain.
+   It can never grow taller than the tile, so nothing gets cut off. */
+.hx-cat__media img {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  padding: 9% 10% 8%;
+  object-fit: contain;
+  object-position: center;
+  display: block;
+  user-select: none;
+  filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.45));
+  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.hx-cat a:hover .hx-cat__media,
+.hx-cat a:focus-visible .hx-cat__media {
+  transform: translateY(-3px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 20px 36px -18px rgba(0, 0, 0, 1);
+}
+.hx-cat a:hover .hx-cat__media img,
+.hx-cat a:focus-visible .hx-cat__media img { transform: scale(1.06); }
+.hx-cat a:focus-visible { outline: none; }
+.hx-cat a:focus-visible .hx-cat__media { outline: 1px solid rgba(255, 255, 255, 0.7); outline-offset: 3px; }
+
+.hx-cat__label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 2.4em;
+  text-align: center;
+  font-size: clamp(12px, min(0.95vw, 1.8vh), 16px);
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  line-height: 1.2;
+  color: #FFFFFF;
+}
+.hx-cat__icon { display: grid; flex-shrink: 0; color: rgba(255, 255, 255, 0.7); }
+.hx-cat__icon svg { width: clamp(14px, min(1.15vw, 2.1vh), 19px); height: auto; }
+.hx-cat__name { max-width: 11em; }
+
+/* ================= SCROLL / LOAD ANIMATIONS =================
+   transform-only, so they never change layout or add gaps */
+[data-reveal] {
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) var(--d, 0ms),
+              transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) var(--d, 0ms);
+}
+[data-reveal].is-visible { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-reveal] { opacity: 1; transform: none; transition: none; }
+  .hx-hero__img { animation: none; }
+}
+
+/* ================= TABLET & MOBILE =================
+   normal scrolling layout: text first, image below */
+@media (max-width: 1023px), (max-height: 600px) {
+  .hx-page { height: auto; min-height: 0; --img-scale: 1; }
+  .hx-hero {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    padding: 16px 24px 24px;
+  }
+  .hx-hero__title { font-size: clamp(38px, 8vw, 64px); }
+  .hx-hero__title span { white-space: normal; }
+  .hx-hero__desc { font-size: clamp(15px, 2.2vw, 18px); max-width: 540px; }
+  .hx-br { display: none; }
+  .hx-btn { font-size: 17px; height: 54px; }
+  .hx-trust { margin-top: 28px; }
+  .hx-trust svg { width: 28px; }
+  .hx-trust span { font-size: 13px; }
+  .hx-hero__visual { align-self: auto; }
+  .hx-hero__img {
+    position: static;
+    width: 100%;
+    height: auto;
+    max-height: 70vh;
+  }
+  .hx-cats { --card-h: 150px; --gap: 16px; --speed: 38s; }
+  .hx-cat__label { font-size: 12px; }
+  .hx-cat__icon svg { width: 16px; }
+}
+
+@media (max-width: 700px) {
+  .hx-cats { --card-h: 130px; --gap: 12px; --speed: 32s; }
+  .hx-marquee {
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 4%, #000 96%, transparent 100%);
+            mask-image: linear-gradient(90deg, transparent 0, #000 4%, #000 96%, transparent 100%);
+  }
+  .hx-cat__label { font-size: 11px; letter-spacing: 0.08em; }
+}
+
+@media (max-width: 480px) {
+  .hx-hero { padding-inline: 18px; }
+  .hx-trust li { gap: 8px; padding: 0 10px; }
+  .hx-trust svg { width: 24px; }
+  .hx-trust span { font-size: 12px; }
+  .hx-cats { --card-h: 118px; --gap: 10px; }
+}
