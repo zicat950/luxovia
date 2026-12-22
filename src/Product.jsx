@@ -66,8 +66,7 @@ import ProductReviews from "./Reviews.jsx";
 
 const ENV = import.meta.env || {};
 
-const API = (ENV.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "");
-
+const API = "https://luxovia.onrender.com";
 const absoluteImageUrl = (value) => {
   if (!value) return "";
   if (/^(https?:|data:|blob:)/i.test(value)) return value;
