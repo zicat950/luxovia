@@ -14,7 +14,7 @@ const Chevron = () => <Icon size={16}><path d="m6 9 6 6 6-6" /></Icon>;
 const links = [
   { label: "Shop", href: "#/shop", dropdown: true },
   { label: "Categories", href: "#collection" },
-  { label: "Deals", href: "#/shop?deals=1" },
+  { label: "Today's Exclusive Offers", href: "#offers" },
   { label: "About", href: "#about" },
 ];
 
@@ -35,6 +35,15 @@ export default function Navbar() {
     return () => { document.body.style.overflow = ""; };
   }, [open]);
 
+  /* Clicking a section link (#offers, #about…) while already on that hash
+     doesn't fire "hashchange", so scroll to it manually. */
+  const onLink = (href) => {
+    setOpen(false);
+    if (!href.startsWith("#/") && window.location.hash === href) {
+      document.getElementById(href.slice(1))?.scrollIntoView({ behavior: "smooth" });
+    }
+  };
+
   return (
     <header className={`lxn ${scrolled ? "is-scrolled" : ""}`}>
       <nav className="lxn__inner" aria-label="Main">
@@ -46,7 +55,7 @@ export default function Navbar() {
         <ul className={`lxn__links ${open ? "is-open" : ""}`}>
           {links.map((l) => (
             <li key={l.label}>
-              <a href={l.href} onClick={() => setOpen(false)}>
+              <a href={l.href} onClick={() => onLink(l.href)}>
                 {l.label}{l.dropdown && <Chevron />}
               </a>
             </li>

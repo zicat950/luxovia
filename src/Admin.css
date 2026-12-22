@@ -1,0 +1,1297 @@
+/* =========================================================
+   LUXOVIA ADMIN DASHBOARD
+========================================================= */
+
+.lx-admin {
+  --admin-bg: #f6f7f9;
+  --admin-white: #ffffff;
+  --admin-dark: #17191e;
+  --admin-muted: #858b98;
+  --admin-border: #e9ebef;
+  --admin-gold: #b69b70;
+  --admin-text: #242833;
+
+  display: flex;
+  min-height: 100vh;
+  background: var(--admin-bg);
+  color: var(--admin-text);
+  font-family: Inter, Arial, sans-serif;
+  font-size: 14px;
+}
+
+.lx-admin * {
+  box-sizing: border-box;
+}
+
+.lx-admin button,
+.lx-admin input,
+.lx-admin select,
+.lx-admin textarea {
+  font: inherit;
+}
+
+.lx-admin button {
+  cursor: pointer;
+}
+
+
+/* =========================================================
+   SIDEBAR
+========================================================= */
+
+.lx-admin-sidebar {
+  width: 255px;
+  min-width: 255px;
+  background: #17191e;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  padding: 27px 17px;
+  min-height: 100vh;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  z-index: 100;
+}
+
+.lx-admin-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 10px 34px;
+  border-bottom: 1px solid rgba(255,255,255,.09);
+}
+
+.lx-admin-brand-mark {
+  width: 43px;
+  height: 43px;
+  background: var(--admin-gold);
+  color: #17191e;
+  display: grid;
+  place-items: center;
+  font-family: Georgia, serif;
+  font-size: 29px;
+  font-weight: bold;
+  border-radius: 12px;
+}
+
+.lx-admin-brand h2 {
+  font-family: Georgia, serif;
+  letter-spacing: 3px;
+  font-size: 20px;
+  margin: 0 0 5px;
+  color: #fff;
+}
+
+.lx-admin-brand span {
+  color: #9699a2;
+  font-size: 9px;
+  letter-spacing: 2px;
+}
+
+.lx-admin-mobile-close {
+  display: none;
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: white;
+}
+
+.lx-admin-nav-label {
+  color: #747985;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.8px;
+  padding: 31px 13px 14px;
+}
+
+.lx-admin-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lx-admin-nav button {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 47px;
+  padding: 0 14px;
+  color: #aeb2bd;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  text-align: left;
+  transition: .25s ease;
+}
+
+.lx-admin-nav button:hover {
+  background: rgba(255,255,255,.06);
+  color: #fff;
+}
+
+.lx-admin-nav button.active {
+  color: #fff;
+  background: rgba(182,155,112,.18);
+  box-shadow: inset 3px 0 var(--admin-gold);
+}
+
+.lx-admin-nav button.active svg {
+  color: var(--admin-gold);
+}
+
+.lx-admin-nav button span {
+  flex: 1;
+  font-weight: 500;
+}
+
+.lx-admin-nav button small {
+  color: #c4ad88;
+  font-size: 11px;
+}
+
+.lx-admin-sidebar-bottom {
+  margin-top: auto;
+}
+
+.lx-admin-profile {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 17px 8px;
+  border-top: 1px solid rgba(255,255,255,.09);
+}
+
+.lx-admin-avatar,
+.lx-admin-top-avatar {
+  width: 37px;
+  height: 37px;
+  display: grid;
+  place-items: center;
+  background: var(--admin-gold);
+  color: #17191e;
+  border-radius: 50%;
+  font-weight: 700;
+}
+
+.lx-admin-profile strong {
+  display: block;
+  color: #fff;
+  font-size: 12px;
+}
+
+.lx-admin-profile span {
+  color: #858b98;
+  font-size: 11px;
+  display: block;
+  margin-top: 4px;
+}
+
+.lx-admin-view-site {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 42px;
+  color: #d7c4a2;
+  background: rgba(182,155,112,.12);
+  border: 1px solid rgba(182,155,112,.25);
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+
+/* =========================================================
+   MAIN LAYOUT
+========================================================= */
+
+.lx-admin-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.lx-admin-topbar {
+  height: 85px;
+  background: #fff;
+  border-bottom: 1px solid var(--admin-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 38px;
+}
+
+.lx-admin-top-left {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.lx-admin-breadcrumb {
+  font-size: 9px;
+  color: #a0a4ad;
+  letter-spacing: 1.5px;
+  font-weight: 700;
+}
+
+.lx-admin-topbar h1 {
+  font-size: 21px;
+  margin: 5px 0 0;
+  font-weight: 650;
+  letter-spacing: -.5px;
+}
+
+.lx-admin-top-right {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+
+.lx-admin-status {
+  color: #6d7580;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.lx-admin-status i {
+  width: 7px;
+  height: 7px;
+  background: #35ad7b;
+  border-radius: 50%;
+}
+
+.lx-admin-menu-toggle {
+  display: none;
+  background: transparent;
+  border: 0;
+  color: #333;
+}
+
+.lx-admin-top-avatar {
+  width: 36px;
+  height: 36px;
+  font-size: 13px;
+}
+
+.lx-admin-content {
+  max-width: 1600px;
+  margin: auto;
+  padding: 34px 38px 55px;
+}
+
+
+/* =========================================================
+   ALERTS
+========================================================= */
+
+.lx-admin-alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 17px;
+  margin-bottom: 20px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+
+.lx-admin-alert.error {
+  background: #fff0ef;
+  color: #b93e35;
+  border: 1px solid #f6d6d3;
+}
+
+.lx-admin-alert.success {
+  background: #eaf8f0;
+  color: #228052;
+  border: 1px solid #c9eed9;
+}
+
+.lx-admin-alert button {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  display: flex;
+}
+
+
+/* =========================================================
+   DASHBOARD WELCOME
+========================================================= */
+
+.lx-admin-welcome {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  background: #fff;
+  padding: 28px 31px;
+  border: 1px solid var(--admin-border);
+  border-radius: 12px;
+  margin-bottom: 24px;
+}
+
+.lx-admin-welcome span {
+  color: var(--admin-gold);
+  font-size: 9px;
+  letter-spacing: 2px;
+  font-weight: 700;
+}
+
+.lx-admin-welcome h2 {
+  font-size: 23px;
+  margin: 9px 0 7px;
+  letter-spacing: -.7px;
+}
+
+.lx-admin-welcome p {
+  margin: 0;
+  color: var(--admin-muted);
+  font-size: 12px;
+}
+
+.lx-admin-welcome > button,
+.lx-admin-page-intro > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  background: #17191e;
+  color: white;
+  border: 0;
+  border-radius: 7px;
+  padding: 13px 19px;
+  font-size: 11px;
+  font-weight: 600;
+  transition: .25s;
+  white-space: nowrap;
+}
+
+.lx-admin-welcome > button:hover,
+.lx-admin-page-intro > button:hover,
+.lx-admin-submit:hover {
+  background: #aa8c60;
+}
+
+
+/* =========================================================
+   STAT CARDS
+========================================================= */
+
+.lx-admin-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 17px;
+  margin-bottom: 38px;
+}
+
+.lx-admin-stat {
+  background: #fff;
+  padding: 21px;
+  border: 1px solid var(--admin-border);
+  border-radius: 11px;
+  min-width: 0;
+}
+
+.lx-admin-stat-icon {
+  width: 39px;
+  height: 39px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 17px;
+}
+
+.lx-admin-stat-icon.purple {
+  background: #f0ebff;
+  color: #8464c7;
+}
+
+.lx-admin-stat-icon.green {
+  background: #e6f7ee;
+  color: #279966;
+}
+
+.lx-admin-stat-icon.gold {
+  background: #fbf3e4;
+  color: #bc9651;
+}
+
+.lx-admin-stat-icon.red {
+  background: #fff0ef;
+  color: #d66b63;
+}
+
+.lx-admin-stat > span {
+  display: block;
+  color: #777f8d;
+  font-size: 11px;
+}
+
+.lx-admin-stat > strong {
+  display: block;
+  font-size: 28px;
+  margin: 8px 0 6px;
+  letter-spacing: -1px;
+}
+
+.lx-admin-stat > small {
+  color: #a0a5af;
+  font-size: 10px;
+}
+
+
+/* =========================================================
+   SECTION HEADINGS
+========================================================= */
+
+.lx-admin-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 30px 0 17px;
+}
+
+.lx-admin-section-heading h2,
+.lx-admin-page-intro h2 {
+  font-size: 17px;
+  margin: 0 0 7px;
+}
+
+.lx-admin-section-heading p,
+.lx-admin-page-intro p {
+  color: var(--admin-muted);
+  font-size: 11px;
+  margin: 0;
+}
+
+.lx-admin-section-heading > button {
+  border: 0;
+  background: transparent;
+  color: #a78b5e;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+
+/* =========================================================
+   PAGE INTRO
+========================================================= */
+
+.lx-admin-page-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.lx-admin-secondary {
+  background: #fff;
+  color: #454a54;
+  border: 1px solid var(--admin-border);
+  padding: 12px 17px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+
+/* =========================================================
+   FILTER BAR
+========================================================= */
+
+.lx-admin-filter-bar {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.lx-admin-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: #fff;
+  border: 1px solid var(--admin-border);
+  border-radius: 8px;
+  padding: 0 13px;
+  flex: 1;
+  max-width: 450px;
+  color: #9ba0a9;
+}
+
+.lx-admin-search input {
+  width: 100%;
+  height: 43px;
+  border: 0;
+  outline: 0;
+  color: #343944;
+  font-size: 11px;
+  background: transparent;
+}
+
+.lx-admin-filter-bar select {
+  min-width: 175px;
+  border: 1px solid var(--admin-border);
+  background: #fff;
+  border-radius: 8px;
+  padding: 0 12px;
+  color: #555c68;
+  outline: none;
+  font-size: 11px;
+}
+
+.lx-admin-refresh {
+  width: 44px;
+  height: 44px;
+  background: #fff;
+  border: 1px solid var(--admin-border);
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: #747c88;
+}
+
+
+/* =========================================================
+   PRODUCT TABLE
+========================================================= */
+
+.lx-admin-table-card {
+  background: #fff;
+  border: 1px solid var(--admin-border);
+  border-radius: 11px;
+  overflow: hidden;
+}
+
+.lx-admin-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.lx-admin-table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 720px;
+  text-align: left;
+}
+
+.lx-admin-table thead {
+  background: #fafbfc;
+}
+
+.lx-admin-table th {
+  padding: 15px 20px;
+  font-size: 9px;
+  letter-spacing: 1px;
+  color: #8c929e;
+  font-weight: 700;
+  border-bottom: 1px solid var(--admin-border);
+}
+
+.lx-admin-table td {
+  padding: 15px 20px;
+  border-bottom: 1px solid #f0f1f3;
+  font-size: 11px;
+}
+
+.lx-admin-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.lx-admin-product-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 210px;
+}
+
+.lx-admin-product-image {
+  width: 49px;
+  height: 49px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #f4f3f0;
+  color: #b2a68f;
+  display: grid;
+  place-items: center;
+}
+
+.lx-admin-product-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lx-admin-product-cell strong {
+  display: block;
+  color: #343944;
+  font-size: 11px;
+  max-width: 220px;
+}
+
+.lx-admin-product-cell small {
+  display: block;
+  margin-top: 5px;
+  color: #9da2ac;
+  font-size: 10px;
+}
+
+.lx-admin-category {
+  color: #747b87;
+  white-space: nowrap;
+}
+
+.lx-admin-table td > strong {
+  font-size: 11px;
+}
+
+.stock-good {
+  color: #279966;
+  font-weight: 700;
+}
+
+.stock-low {
+  color: #d39732;
+  font-weight: 700;
+}
+
+.stock-out {
+  color: #d45b53;
+  font-weight: 700;
+}
+
+.lx-admin-badge {
+  padding: 6px 10px;
+  border-radius: 20px;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lx-admin-badge.available {
+  background: #e9f8f0;
+  color: #279966;
+}
+
+.lx-admin-badge.unavailable {
+  background: #fff0ef;
+  color: #d45b53;
+}
+
+.lx-admin-table-empty {
+  text-align: center;
+  padding: 45px !important;
+  color: #9ba1ab;
+  font-size: 12px;
+}
+
+.lx-admin-table-footer {
+  border-top: 1px solid var(--admin-border);
+  padding: 14px 20px;
+  color: #9ba1ab;
+  font-size: 10px;
+}
+
+
+/* =========================================================
+   PRODUCT FORM
+========================================================= */
+
+.lx-admin-form-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  align-items: start;
+  gap: 20px;
+}
+
+.lx-admin-form-main,
+.lx-admin-form-side {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.lx-admin-card {
+  background: #fff;
+  border: 1px solid var(--admin-border);
+  border-radius: 11px;
+  padding: 24px;
+  min-width: 0;
+}
+
+.lx-admin-card-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.lx-admin-card-heading h3 {
+  font-size: 14px;
+  margin: 0 0 6px;
+}
+
+.lx-admin-card-heading p {
+  color: #9ba1ab;
+  font-size: 10px;
+  margin: 0;
+}
+
+.lx-admin-card-heading > span {
+  color: #a88d62;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.lx-admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-bottom: 20px;
+  min-width: 0;
+}
+
+.lx-admin-field:last-child {
+  margin-bottom: 0;
+}
+
+.lx-admin-field label {
+  font-size: 11px;
+  font-weight: 650;
+  color: #434954;
+}
+
+.lx-admin-field label b {
+  color: #d66b63;
+}
+
+.lx-admin-field input,
+.lx-admin-field select,
+.lx-admin-field textarea {
+  width: 100%;
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #e7e9ed;
+  border-radius: 7px;
+  padding: 12px 13px;
+  outline: none;
+  color: #343944;
+  font-size: 11px;
+  transition: .2s;
+}
+
+.lx-admin-field input {
+  height: 43px;
+}
+
+.lx-admin-field textarea {
+  resize: vertical;
+  line-height: 1.7;
+}
+
+.lx-admin-field input:focus,
+.lx-admin-field textarea:focus,
+.lx-admin-field select:focus {
+  border-color: #b69b70;
+  box-shadow: 0 0 0 3px rgba(182,155,112,.1);
+}
+
+.lx-admin-field input::placeholder,
+.lx-admin-field textarea::placeholder {
+  color: #b5bac2;
+}
+
+.lx-admin-field small {
+  color: #a0a5ad;
+  font-size: 9px;
+}
+
+.lx-admin-two-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px;
+}
+
+.lx-admin-three-fields {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 13px;
+}
+
+.lx-admin-hint {
+  background: #faf6ef;
+  color: #a18a65;
+  border-radius: 7px;
+  padding: 11px 13px;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+
+/* =========================================================
+   IMAGE UPLOAD
+========================================================= */
+
+.lx-admin-upload {
+  border: 1px dashed #d4c5ac;
+  background: #fcfaf6;
+  border-radius: 9px;
+  min-height: 165px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  cursor: pointer;
+  transition: .25s;
+  text-align: center;
+  padding: 20px;
+}
+
+.lx-admin-upload:hover {
+  background: #f8f2e9;
+  border-color: #ad9165;
+}
+
+.lx-admin-upload input {
+  display: none;
+}
+
+.lx-admin-upload-icon {
+  width: 43px;
+  height: 43px;
+  display: grid;
+  place-items: center;
+  background: #f1e9dc;
+  color: #a58a61;
+  border-radius: 50%;
+}
+
+.lx-admin-upload strong {
+  font-size: 11px;
+  color: #515762;
+}
+
+.lx-admin-upload > span {
+  color: #a0a5ad;
+  font-size: 9px;
+}
+
+.lx-admin-image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+  gap: 12px;
+  margin-top: 17px;
+}
+
+.lx-admin-image-preview {
+  position: relative;
+  height: 105px;
+  background: #f5f5f5;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.lx-admin-image-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lx-admin-image-preview > button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 25px;
+  height: 25px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(25,25,25,.78);
+  color: white;
+  display: grid;
+  place-items: center;
+}
+
+.lx-admin-primary-image {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  background: #b69b70;
+  color: #fff;
+  padding: 4px 7px;
+  border-radius: 4px;
+  font-size: 8px;
+}
+
+
+/* =========================================================
+   CHECKBOX
+========================================================= */
+
+.lx-admin-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  cursor: pointer;
+}
+
+.lx-admin-checkbox input {
+  accent-color: #aa8c60;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+
+.lx-admin-checkbox strong {
+  display: block;
+  font-size: 11px;
+  color: #444a55;
+}
+
+.lx-admin-checkbox small {
+  display: block;
+  color: #9ba1ab;
+  font-size: 9px;
+  margin-top: 5px;
+  line-height: 1.5;
+}
+
+
+/* =========================================================
+   LIVE PREVIEW
+========================================================= */
+
+.lx-admin-preview-card {
+  background: #fff;
+  border: 1px solid var(--admin-border);
+  border-radius: 11px;
+  padding: 19px;
+}
+
+.lx-admin-preview-card > span {
+  color: #a58a61;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+  font-weight: 700;
+}
+
+.lx-admin-preview-image {
+  margin-top: 16px;
+  width: 100%;
+  height: 190px;
+  background: #f6f4ef;
+  display: grid;
+  place-items: center;
+  color: #b4a78f;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.lx-admin-preview-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lx-admin-preview-card h3 {
+  font-size: 14px;
+  margin: 15px 0 6px;
+}
+
+.lx-admin-preview-card p {
+  font-size: 10px;
+  color: #9ba1ab;
+  margin: 0 0 10px;
+}
+
+.lx-admin-preview-card > strong {
+  color: #a88d62;
+  font-size: 17px;
+}
+
+
+/* =========================================================
+   FORM ACTIONS
+========================================================= */
+
+.lx-admin-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 19px 0;
+}
+
+.lx-admin-form-actions button {
+  min-height: 44px;
+}
+
+.lx-admin-submit {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  padding: 0 22px;
+  background: #17191e;
+  color: white;
+  border: 0;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 650;
+  transition: .25s;
+}
+
+.lx-admin-submit:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+.lx-admin-secondary:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+
+/* =========================================================
+   MOBILE OVERLAY
+========================================================= */
+
+.lx-admin-overlay {
+  display: none;
+}
+
+
+/* =========================================================
+   RESPONSIVE TABLET
+========================================================= */
+
+@media (max-width: 1100px) {
+
+  .lx-admin-sidebar {
+    width: 220px;
+    min-width: 220px;
+  }
+
+  .lx-admin-content {
+    padding: 28px 23px;
+  }
+
+  .lx-admin-topbar {
+    padding: 0 23px;
+  }
+
+  .lx-admin-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .lx-admin-form-layout {
+    grid-template-columns: minmax(0, 1fr) 250px;
+  }
+
+  .lx-admin-card {
+    padding: 19px;
+  }
+
+}
+
+
+/* =========================================================
+   MOBILE
+========================================================= */
+
+@media (max-width: 760px) {
+
+  .lx-admin {
+    display: block;
+  }
+
+  .lx-admin-sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 275px;
+    min-width: 0;
+    height: 100dvh;
+    min-height: 0;
+    transform: translateX(-105%);
+    transition: transform .3s ease;
+    z-index: 1002;
+  }
+
+  .lx-admin-sidebar.is-open {
+    transform: translateX(0);
+  }
+
+  .lx-admin-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1001;
+    background: rgba(0,0,0,.5);
+    border: 0;
+  }
+
+  .lx-admin-mobile-close {
+    display: block;
+  }
+
+  .lx-admin-menu-toggle {
+    display: grid;
+    place-items: center;
+    width: 35px;
+    height: 35px;
+  }
+
+  .lx-admin-topbar {
+    height: 72px;
+    padding: 0 15px;
+  }
+
+  .lx-admin-topbar h1 {
+    font-size: 17px;
+  }
+
+  .lx-admin-top-left {
+    gap: 8px;
+  }
+
+  .lx-admin-top-right {
+    gap: 10px;
+  }
+
+  .lx-admin-status {
+    font-size: 9px;
+  }
+
+  .lx-admin-top-avatar {
+    width: 31px;
+    height: 31px;
+  }
+
+  .lx-admin-content {
+    padding: 20px 14px 35px;
+  }
+
+  .lx-admin-welcome {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 22px 18px;
+  }
+
+  .lx-admin-welcome h2 {
+    font-size: 19px;
+  }
+
+  .lx-admin-welcome > button {
+    width: 100%;
+  }
+
+  .lx-admin-stats {
+    gap: 11px;
+  }
+
+  .lx-admin-stat {
+    padding: 15px;
+  }
+
+  .lx-admin-stat > strong {
+    font-size: 23px;
+  }
+
+  .lx-admin-page-intro {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .lx-admin-page-intro > button {
+    width: 100%;
+  }
+
+  .lx-admin-filter-bar {
+    flex-wrap: wrap;
+  }
+
+  .lx-admin-search {
+    max-width: none;
+    flex-basis: 100%;
+  }
+
+  .lx-admin-filter-bar select {
+    flex: 1;
+    min-height: 43px;
+  }
+
+  .lx-admin-form-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .lx-admin-form-side {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .lx-admin-three-fields {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .lx-admin-card {
+    padding: 18px;
+  }
+
+  .lx-admin-two-fields {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .lx-admin-form-actions {
+    flex-direction: column-reverse;
+  }
+
+  .lx-admin-form-actions button {
+    width: 100%;
+  }
+
+}
+
+
+/* =========================================================
+   SMALL PHONES
+========================================================= */
+
+@media (max-width: 390px) {
+
+  .lx-admin-status {
+    display: none;
+  }
+
+  .lx-admin-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .lx-admin-stat {
+    padding: 13px;
+  }
+
+  .lx-admin-stat > strong {
+    font-size: 21px;
+  }
+
+  .lx-admin-stat > span {
+    font-size: 10px;
+  }
+
+  .lx-admin-section-heading h2 {
+    font-size: 15px;
+  }
+
+}

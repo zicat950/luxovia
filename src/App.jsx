@@ -1,20 +1,35 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
+
 import Navbar from "./Navbar.jsx";
 import Hero from "./Hero.jsx";
 import About from "./About.jsx";
 import Contact from "./Contact.jsx";
-import LuxoviaShop, { LuxoviaProvider, useRoute, isShopRoute, ProductGrid } from "./Product.jsx";
+
+import LuxoviaShop, {
+  LuxoviaProvider,
+  useRoute,
+  isShopRoute,
+  ProductGrid,
+} from "./Product.jsx";
+
 import { PRODUCTS, CATEGORIES } from "./product.js";
+
+import Offer from "./Offer.jsx";
+import OffersPage from "./Offer.jsx";
+import Admin from "./Admin.jsx";
+
 import "./App.css";
 
-/* Product listing shown under the hero on the homepage */
 function HomeShop() {
   const [category, setCategory] = useState("all");
-  const list = category === "all" ? PRODUCTS : PRODUCTS.filter((p) => p.category === category);
+
+  const list =
+    category === "all"
+      ? PRODUCTS
+      : PRODUCTS.filter((product) => product.category === category);
 
   return (
-    <div className="lx-root" id="collection" data-lx-shop-section="">
-      {/* a div, not a section, so other pages' `section` styles can't affect it */}
+    <section className="lx-root" id="collection" data-lx-shop-section="">
       <div className="lx-page lx-shop">
         <header className="lx-shop__head">
           <h1>Discover Everyday Essentials</h1>
@@ -23,63 +38,68 @@ function HomeShop() {
 
         <div className="lx-toolbar">
           <nav className="lx-cats" aria-label="Product categories">
-            {CATEGORIES.map((c) => (
+            {CATEGORIES.map((item) => (
               <button
-                key={c.id}
+                key={item.id}
                 type="button"
-                className={category === c.id ? "is-active" : ""}
-                aria-pressed={category === c.id}
-                onClick={() => setCategory(c.id)}
+                className={category === item.id ? "is-active" : ""}
+                aria-pressed={category === item.id}
+                onClick={() => setCategory(item.id)}
               >
-                {c.name}
+                {item.name}
               </button>
             ))}
           </nav>
         </div>
 
-        <p className="lx-results">{list.length} products</p>
-        <ProductGrid key={category} products={list} />
+        <div className="lx-results">
+          {list.length} {list.length === 1 ? "product" : "products"}
+        </div>
+
+        <ProductGrid products={list} />
       </div>
-    </div>
+    </section>
   );
 }
 
 function AppContent() {
   const route = useRoute();
+  const onAdminPage = route.parts[0] === "admin";
   const onShopPage = isShopRoute(route);
+  const onOffersPage = route.parts[0] === "offers";
 
-  /* Scroll to #about or #contact, even when coming from a shop page */
   useEffect(() => {
-    if (onShopPage) return;
+    if (onAdminPage || onShopPage || onOffersPage) return undefined;
 
     const scrollToHash = () => {
-      const id = window.location.hash.slice(1);
-      document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+      const id = window.location.hash
+        .replace(/^#\/?/, "")
+        .split("?")[0];
+      if (id) document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
     };
 
     scrollToHash();
     window.addEventListener("hashchange", scrollToHash);
     return () => window.removeEventListener("hashchange", scrollToHash);
-  }, [onShopPage]);
+  }, [onAdminPage, onShopPage, onOffersPage]);
 
   return (
     <div className="app">
-      <Navbar />
+      {!onAdminPage && <Navbar />}
       <main>
-        {onShopPage ? (
+        {onAdminPage ? (
+          <Admin />
+        ) : onShopPage ? (
           <LuxoviaShop withNav={false} />
+        ) : onOffersPage ? (
+          <OffersPage />
         ) : (
           <>
             <Hero />
             <HomeShop />
-
-            <div id="about">
-              <About />
-            </div>
-
-            <div id="contact">
-              <Contact />
-            </div>
+            <Offer />
+            <div id="about"><About /></div>
+            <div id="contact"><Contact /></div>
           </>
         )}
       </main>

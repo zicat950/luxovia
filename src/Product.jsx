@@ -57,20 +57,85 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  PRODUCTS, CATEGORIES, COUNTRIES, BASE_CURRENCY, TAX_RULES, RETURN_POLICY,
-  getZone, getProduct, getProductBySlug, categoryName, discountPercent, fractionDigits,
+  CATEGORIES, PRODUCTS, COUNTRIES, BASE_CURRENCY, TAX_RULES, RETURN_POLICY,
+  getZone, categoryName, discountPercent, fractionDigits,
 } from "./product.js";
 import "./Product.css";
 import ProductReviews from "./Reviews.jsx";
-/* ── Config & utilities ──────────────────────────────────────────── */
+/* ── Config & utilities ───────────────────────────── */
+
 const ENV = import.meta.env || {};
-const API = (ENV.VITE_API_URL || "").replace(/\/$/, "");
+
+const API = (ENV.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "");
+
+const absoluteImageUrl = (value) => {
+  if (!value) return "";
+  if (/^(https?:|data:|blob:)/i.test(value)) return value;
+
+  return `${API}${value.startsWith("/") ? "" : "/"}${value}`;
+};
+
+function normalizeApiProduct(raw) {
+  const images = (Array.isArray(raw.images) ? raw.images : [])
+    .map((item) => absoluteImageUrl(typeof item === "string" ? item : item?.url || item?.path))
+    .filter(Boolean);
+  const aliases = {
+    "home & cleaning": "home-cleaning",
+    "beauty & accessories": "beauty",
+    "pet supplies": "pet",
+    "car accessories": "car",
+    "fashion & travel": "fashion-travel",
+    "kitchen & garden": "kitchen-garden",
+  };
+  const rawCategory = String(raw.category || "").trim();
+  const category = aliases[rawCategory.toLowerCase()] ||
+    rawCategory.toLowerCase().replace(/\s*&\s*/g, "-").replace(/\s+/g, "-");
+  const offer = Number(raw.offerPrice || 0);
+  const regular = Number(raw.price || 0);
+  const original = Number(raw.originalPrice || 0);
+  const price = offer > 0 ? offer : regular;
+  return {
+    id: String(raw._id || raw.id || raw.slug || ""),
+    slug: raw.slug || String(raw.name || "product").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
+    name: raw.name || "Untitled product",
+    category,
+    brand: raw.brand || "",
+    price,
+    compareAt: original > price ? original : null,
+    rating: Number(raw.rating || 0),
+    reviewCount: Number(raw.reviewCount || 0),
+    stock: Math.max(0, Number(raw.stock || 0)),
+    variants: Array.isArray(raw.variants) && raw.variants.length ? raw.variants : ["Standard"],
+    description: raw.description || "",
+    features: Array.isArray(raw.features) ? raw.features : [],
+    specs: raw.specs && typeof raw.specs === "object" ? raw.specs : {},
+    image: images[0] || "",
+    images,
+    isFeatured: Boolean(raw.isFeatured),
+    isActive: raw.isActive !== false,
+  };
+}
+function mergeCatalogue(apiProducts = []) {
+  const merged = [...PRODUCTS];
+  for (const item of apiProducts) {
+    const key = String(item.slug || item.name).toLowerCase();
+    const existingIndex = merged.findIndex((local) =>
+      String(local.slug || local.name).toLowerCase() === key ||
+      String(local.name || "").trim().toLowerCase() === String(item.name || "").trim().toLowerCase()
+    );
+    if (existingIndex >= 0) merged[existingIndex] = { ...merged[existingIndex], ...item };
+    else merged.push(item);
+  }
+  return merged;
+}
+
 const FX_URL = ENV.VITE_FX_API_URL || `https://open.er-api.com/v6/latest/${BASE_CURRENCY}`;
 const GEO_URL = ENV.VITE_GEO_API_URL || "https://ipapi.co/json/";
 const FX_TTL = 6 * 60 * 60 * 1000; // refresh live rates every 6 hours
 const K = {
   cart: "luxovia_cart", wish: "luxovia_wishlist", locale: "luxovia_locale", fx: "luxovia_fx",
   user: "luxovia_user", token: "luxovia_token", draft: "luxovia_checkout_draft", geoAck: "luxovia_geo_ack",
+  apiProducts: "luxovia_api_products",
 };
 
 const store = {
@@ -308,21 +373,95 @@ export function CurrencyProvider({ children }) {
    ========================================================================== */
 const ShopCtx = createContext(null);
 export const useShop = () => useContext(ShopCtx);
-
-const mergeCart = (a, b) => {
-  const map = new Map();
-  [...a, ...b].forEach((l) => {
-    const p = getProduct(l.id);
-    if (!p) return;
-    const prev = map.get(l.key);
-    map.set(l.key, { ...l, qty: Math.min(p.stock, Math.max(prev?.qty || 0, l.qty)) });
-  });
-  return [...map.values()].filter((l) => l.qty > 0);
+export const useProducts = () => {
+  const shop = useShop();
+  return {
+    products: shop?.products || [],
+    productsLoading: shop?.productsLoading ?? true,
+    productsError: shop?.productsError || null,
+    refreshProducts: shop?.refreshProducts,
+  };
 };
 
 export function ShopProvider({ children }) {
-  const [cart, setCart] = useState(() => mergeCart(store.get(K.cart, []), []));
-  const [wishlist, setWishlist] = useState(() => store.get(K.wish, []).filter((id) => getProduct(id)));
+  // Keep the original local catalogue and merge in products created by Admin.
+  const [products, setProducts] = useState(() => mergeCatalogue(store.get(K.apiProducts, [])));
+  // Render local and cached products immediately; refresh the API in the background.
+  const [productsLoading, setProductsLoading] = useState(false);
+  const [productsError, setProductsError] = useState(null);
+  const [cart, setCart] = useState(() => store.get(K.cart, []));
+  const [wishlist, setWishlist] = useState(() => store.get(K.wish, []));
+  const findProduct = useCallback((id) => products.find((p) => p.id === String(id)), [products]);
+
+  const refreshProducts = useCallback(async () => {
+    // Keep the current catalogue visible while the backend is waking up or offline.
+    let lastError = null;
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 8000);
+
+      try {
+        const response = await fetch(`${API}/api/products`, {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+          signal: controller.signal,
+        });
+
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data.message || `Products request failed (${response.status})`);
+        }
+
+        const apiProducts = (Array.isArray(data) ? data : data.products || [])
+          .filter((item) => item && item.isActive !== false)
+          .map(normalizeApiProduct);
+
+        store.set(K.apiProducts, apiProducts);
+        setProducts(mergeCatalogue(apiProducts));
+        setProductsError(null);
+        setProductsLoading(false);
+        return;
+      } catch (error) {
+        lastError = error;
+        if (attempt === 0) {
+          await new Promise((resolve) => window.setTimeout(resolve, 900));
+        }
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+
+    // Do not reset products to the local-only catalogue on a temporary API failure.
+    setProductsError(
+      lastError?.name === "AbortError"
+        ? "The product server is taking too long to respond. Showing saved products."
+        : `${lastError?.message || "Could not connect to the product server."} Showing saved products.`
+    );
+    setProductsLoading(false);
+  }, []);
+
+  useEffect(() => {
+    refreshProducts();
+    // Refresh after returning from Admin, changing tabs, or adding a product in another tab.
+    const handleStoreNavigation = () => refreshProducts();
+    const handleWindowFocus = () => refreshProducts();
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") refreshProducts();
+    };
+    window.addEventListener("hashchange", handleStoreNavigation);
+    window.addEventListener("focus", handleWindowFocus);
+    document.addEventListener("visibilitychange", handleVisibility);
+    // Also pick up new Admin products automatically while the shop is open.
+    const poll = window.setInterval(refreshProducts, 15000);
+    return () => {
+      window.removeEventListener("hashchange", handleStoreNavigation);
+      window.removeEventListener("focus", handleWindowFocus);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.clearInterval(poll);
+    };
+  }, [refreshProducts]);
   const [user, setUser] = useState(() => store.get(K.user, null));
   const [drawer, setDrawer] = useState(false);
   const [quick, setQuick] = useState(null);
@@ -347,12 +486,12 @@ export function ShopProvider({ children }) {
     if (!user || !API) return;
     Promise.all([api("/api/wishlist"), api("/api/cart")])
       .then(([w, c]) => {
-        setWishlist((prev) => [...new Set([...(w.items || []), ...prev])].filter((id) => getProduct(id)));
-        setCart((prev) => mergeCart(c.items || [], prev));
+        setWishlist((prev) => [...new Set([...(w.items || []), ...prev])].filter((id) => products.some((p) => p.id === String(id))));
+        setCart((prev) => [...(c.items || []), ...prev]);
       })
       .catch(() => notify("Couldn't sync your account. Your items are saved on this device."))
       .finally(() => { synced.current = true; });
-  }, [user, notify]);
+  }, [user, notify, products]);
 
   // Persist locally (guests) and remotely (accounts)
   useEffect(() => {
@@ -370,7 +509,7 @@ export function ShopProvider({ children }) {
   }, [drawer, quick, searchOpen]);
 
   const add = useCallback((id, variant, qty = 1, { openDrawer = true } = {}) => {
-    const p = getProduct(id);
+    const p = findProduct(id);
     if (!p) return false;
     if (p.stock <= 0) { notify(`${p.name} is sold out.`); return false; }
     const v = variant || p.variants[0];
@@ -384,15 +523,16 @@ export function ShopProvider({ children }) {
     else if (!openDrawer) notify("Added to bag");
     if (openDrawer) setDrawer(true);
     return true;
-  }, [notify]);
+  }, [notify, findProduct]);
 
   const setQty = useCallback((key, qty) => {
     setCart((prev) => prev.flatMap((l) => {
       if (l.key !== key) return [l];
-      const p = getProduct(l.id);
+      const p = findProduct(l.id);
+      if (!p) return [];
       return qty < 1 ? [] : [{ ...l, qty: Math.min(qty, p.stock) }];
     }));
-  }, []);
+  }, [findProduct]);
   const remove = useCallback((key) => setCart((prev) => prev.filter((l) => l.key !== key)), []);
   const clear = useCallback(() => setCart([]), []);
 
@@ -413,10 +553,11 @@ export function ShopProvider({ children }) {
     store.del(K.token); store.del(K.user); setUser(null); notify("Signed out");
   }, [notify]);
 
-  const lines = useMemo(() => cart.map((l) => ({ ...l, product: getProduct(l.id) })).filter((l) => l.product), [cart]);
+  const lines = useMemo(() => cart.map((l) => ({ ...l, product: findProduct(l.id) })).filter((l) => l.product), [cart, findProduct]);
   const count = lines.reduce((s, l) => s + l.qty, 0);
 
   const value = {
+    products, productsLoading, productsError, refreshProducts,
     cart, lines, count, add, setQty, remove, clear,
     wishlist, toggleWish,
     user, login: (email, password) => authenticate("/api/auth/login", { email, password }),
@@ -965,6 +1106,7 @@ const SORTS = {
 };
 
 function ShopListing({ route }) {
+  const { products, productsLoading, productsError } = useShop();
   const cat = route.query.get("category") || "all";
   const deals = route.query.get("deals") === "1";
   const [sort, setSort] = useState("featured");
@@ -976,12 +1118,12 @@ function ShopListing({ route }) {
     return `/shop${s ? `?${s}` : ""}`;
   };
   const list = useMemo(() => {
-    const l = PRODUCTS.filter((p) => (cat === "all" || p.category === cat) && (!deals || p.compareAt));
+    const l = products.filter((p) => (cat === "all" || p.category === cat) && (!deals || p.compareAt));
     return SORTS[sort].fn ? [...l].sort(SORTS[sort].fn) : l;
-  }, [cat, deals, sort]);
+  }, [cat, deals, sort, products]);
   const counts = useMemo(() => Object.fromEntries(CATEGORIES.map((c) => [
-    c.id, PRODUCTS.filter((p) => (c.id === "all" || p.category === c.id) && (!deals || p.compareAt)).length,
-  ])), [deals]);
+    c.id, products.filter((p) => (c.id === "all" || p.category === c.id) && (!deals || p.compareAt)).length,
+  ])), [deals, products]);
 
   return (
     <section className="lx-page lx-shop">
@@ -1012,7 +1154,11 @@ function ShopListing({ route }) {
           </label>
         </div>
       </div>
-      <p className="lx-results">{list.length} {list.length === 1 ? "product" : "products"}</p>
+      <p className="lx-results">
+        {`${list.length} ${list.length === 1 ? "product" : "products"}`}
+        {productsLoading ? " · Updating catalogue…" : ""}
+      </p>
+      {productsError && <p className="lx-notice" role="status">{productsError}</p>}
       <ProductGrid key={`${cat}-${deals}-${sort}`} products={list} />
     </section>
   );
@@ -1022,8 +1168,8 @@ function ShopListing({ route }) {
    QUICK VIEW
    ========================================================================== */
 function QuickView() {
-  const { quick, closeQuick, add, toggleWish, wishlist } = useShop();
-  const p = quick ? getProduct(quick) : null;
+  const { quick, closeQuick, add, toggleWish, wishlist, products } = useShop();
+  const p = quick ? products.find((item) => item.id === String(quick)) : null;
   const [variant, setVariant] = useState("");
   const [qty, setQty] = useState(1);
   useEffect(() => { if (p) { setVariant(p.variants[0]); setQty(1); } }, [quick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1081,7 +1227,7 @@ function VariantPicker({ variants, value, onChange }) {
    SEARCH
    ========================================================================== */
 function SearchOverlay() {
-  const { searchOpen, setSearchOpen } = useShop();
+  const { searchOpen, setSearchOpen, products } = useShop();
   const { price } = useCurrency();
   const [q, setQ] = useState("");
   const input = useRef(null);
@@ -1096,8 +1242,8 @@ function SearchOverlay() {
   const results = useMemo(() => {
     const s = q.trim().toLowerCase();
     if (!s) return [];
-    return PRODUCTS.filter((p) => p.name.toLowerCase().includes(s) || categoryName(p.category).toLowerCase().includes(s)).slice(0, 8);
-  }, [q]);
+    return products.filter((p) => p.name.toLowerCase().includes(s) || categoryName(p.category).toLowerCase().includes(s)).slice(0, 8);
+  }, [q, products]);
   if (!searchOpen) return null;
   return (
     <div className="lx-search" role="dialog" aria-modal="true" aria-label="Search products">
@@ -1180,8 +1326,8 @@ export function ProductGallery({ product }) {
 }
 
 export function ProductDetails({ slug }) {
-  const p = getProductBySlug(slug);
-  const { add, toggleWish, wishlist } = useShop();
+  const { add, toggleWish, wishlist, products, productsLoading, productsError } = useShop();
+  const p = products.find((item) => item.slug === slug);
   const { country, price } = useCurrency();
   const [variant, setVariant] = useState(p?.variants[0] || "");
   const [qty, setQty] = useState(1);
@@ -1189,8 +1335,10 @@ export function ProductDetails({ slug }) {
   const reviewsRef = useRef(null);
   const [relRef, relShown] = useReveal();
 
-  useEffect(() => { if (p) { setVariant(p.variants[0]); setQty(1); setOpen({ description: true }); } }, [slug]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (p) { setVariant(p.variants[0] || "Standard"); setQty(1); setOpen({ description: true }); } }, [slug, p]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (!p && productsLoading) return <section className="lx-page lx-narrow"><p className="lx-muted">Loading product…</p></section>;
+  if (!p && productsError) return <section className="lx-page lx-narrow"><h1>Products are unavailable</h1><p className="lx-muted">{productsError}</p></section>;
   if (!p) return <NotFound />;
 
   const wished = wishlist.includes(p.id);
@@ -1198,8 +1346,8 @@ export function ProductDetails({ slug }) {
   const zone = getZone(country);
   const rule = TAX_RULES[country];
   const toggle = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }));
-  const related = [...PRODUCTS.filter((x) => x.category === p.category && x.id !== p.id),
-    ...PRODUCTS.filter((x) => x.category !== p.category)].slice(0, 4);
+  const related = [...products.filter((x) => x.category === p.category && x.id !== p.id),
+    ...products.filter((x) => x.category !== p.category)].slice(0, 4);
 
   return (
     <section className="lx-page lx-pdp">
@@ -1326,8 +1474,8 @@ function Reviews({ product }) {
    WISHLIST
    ========================================================================== */
 export function Wishlist() {
-  const { wishlist, toggleWish, add, user } = useShop();
-  const items = wishlist.map(getProduct).filter(Boolean);
+  const { wishlist, toggleWish, add, user, products } = useShop();
+  const items = wishlist.map((id) => products.find((p) => p.id === String(id))).filter(Boolean);
   if (!items.length) {
     return <section className="lx-page"><EmptyState title="Your wishlist is empty" text="Tap the heart on any product to save it here for later." action="Discover products" /></section>;
   }
@@ -1475,7 +1623,7 @@ const validate = (f) => {
 };
 
 export function Checkout() {
-  const { lines } = useShop();
+  const { lines, clear } = useShop();
   const { country, currency, format, convert } = useCurrency();
   const [form, setForm] = useState(() => ({
     name: "", email: "", phone: "", state: "", city: "", address: "", postal: "",
@@ -1495,17 +1643,70 @@ export function Checkout() {
   // Changing country in the floating selector also updates the delivery destination.
   useEffect(() => { setForm((f) => (f.country === country ? f : { ...f, country })); }, [country]);
 
-  const loadPayments = useCallback(() => {
-    if (!API) { setPay({ status: "unconfigured" }); return; }
+  
+const loadPayments = useCallback(async () => {
+    if (!API) {
+        setPay({
+            status: "error",
+            error: "Payment server is not configured."
+        });
+        return;
+    }
+
     setPay({ status: "loading" });
-    api(`/api/payments/config?country=${form.country}&currency=${currency}`)
-      .then((config) => {
-        setPay({ status: "ready", config });
-        setPayMethod(config.methods?.[0]?.id || "");
-      })
-      .catch((e) => setPay({ status: "error", error: e.message }));
-  }, [form.country, currency]);
-  useEffect(() => { loadPayments(); }, [loadPayments]);
+    setPayMethod("");
+
+    const query = new URLSearchParams({
+        country: String(form.country || country || "IN").toUpperCase(),
+        currency: String(currency || "INR").toUpperCase()
+    });
+
+    const MAX_ATTEMPTS = 3;
+
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+        try {
+            const config = await api(
+                `/api/payments/config?${query.toString()}`
+            );
+
+            if (!config || !Array.isArray(config.methods)) {
+                throw new Error("Invalid payment server response.");
+            }
+
+            if (config.methods.length === 0) {
+                throw new Error("No payment methods are available.");
+            }
+
+           setPay({
+    status: "ready",
+    config: config
+});
+            setPayMethod(config.methods[0].id);
+            return;
+
+        } catch (error) {
+            console.error(
+                `Payment configuration attempt ${attempt} failed:`,
+                error
+            );
+
+            if (attempt < MAX_ATTEMPTS) {
+                await new Promise(resolve =>
+                    setTimeout(resolve, 1000 * attempt)
+                );
+            } else {
+                setPay({
+                    status: "error",
+                    error: "Unable to connect to the payment server. Please try again."
+                });
+            }
+        }
+    }
+}, [form.country, currency, country]);
+
+useEffect(() => {
+    loadPayments();
+}, [loadPayments]);
 
   const onChange = (e) => {
     const { name, value } = e.target;
@@ -1534,8 +1735,21 @@ export function Checkout() {
           successUrl: `${base}#/order/{ORDER_ID}`, cancelUrl: `${base}#/checkout`,
         }),
       });
-      if (!res.url) throw new Error("The payment page could not be opened. Please try again.");
-      window.location.assign(res.url);
+      // Bank Transfer orders are created directly by the backend.
+      if (res.paymentMethod === "BANK_TRANSFER" && res.orderId) {
+        clear();
+        store.del(K.draft);
+        navigate(`/order/${encodeURIComponent(res.orderId)}`);
+        return;
+      }
+
+      // PayPal returns its hosted approval URL.
+      if (res.paymentMethod === "PAYPAL" && res.url) {
+        window.location.assign(res.url);
+        return;
+      }
+
+      throw new Error(res.message || "The payment page could not be opened. Please try again.");
     } catch (err) {
       setSubmitError(err.message);
       setSubmitting(false);
@@ -1615,10 +1829,25 @@ export function Checkout() {
                       </label>
                     ))}
                   </div>
-                  {charge && charge !== currency && (
-                    <p className="lx-note">You’ll be charged in {charge}. Amounts shown in {currency} are converted at today’s rate and may differ slightly from your statement.</p>
+                  {payMethod === "BANK_TRANSFER" && pay.config.bankDetails && (
+                    <div className="lx-bank-transfer" style={{ marginTop: 20, padding: 20, border: "1px solid #d8d0bd", borderRadius: 12, background: "#faf9f6" }}>
+                      <h3 style={{ margin: "0 0 8px", color: "#25231e" }}>Direct Bank Transfer</h3>
+                      <p style={{ color: "#777", fontSize: 13, lineHeight: 1.6 }}>Transfer the order amount in INR to the bank account below, even if your delivery country is outside India. Your order will remain pending until we verify that the payment has arrived.</p>
+                      <div style={{ borderTop: "1px solid #e5e0d5", marginTop: 14 }}>
+                        {[["Account Holder", pay.config.bankDetails.accountHolder], ["Bank Name", pay.config.bankDetails.bankName], ["Account Number", pay.config.bankDetails.accountNumber], ["IFSC Code", pay.config.bankDetails.ifsc], ["Branch", pay.config.bankDetails.branch]].map(([label, value]) => (
+                          <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 14, padding: "12px 0", borderBottom: "1px solid #e5e0d5" }}>
+                            <span style={{ color: "#777", fontSize: 13 }}>{label}</span>
+                            <strong style={{ color: "#25231e", fontSize: 13, textAlign: "right", overflowWrap: "anywhere" }}>{value}</strong>
+                          </div>
+                        ))}
+                      </div>
+                      <p style={{ margin: "14px 0 0", padding: 12, background: "#f0eadc", borderRadius: 8, color: "#665536", fontSize: 12 }}>After placing your order, complete the transfer. We will confirm your payment after checking our bank account.</p>
+                    </div>
                   )}
-                  <p className="lx-note"><Icon name="lock" size={14} /> You’ll complete payment on {pay.config.provider || "our payment partner"}’s secure page. We never see your card details.</p>
+                  {payMethod === "PAYPAL" && (
+                    <p className="lx-note"><Icon name="lock" size={14} /> You’ll complete payment on PayPal’s secure page. We never see your card details.</p>
+                  )}
+                  {payMethod === "BANK_TRANSFER" && <p className="lx-note">Your bank transfer will be manually verified before payment is confirmed.</p>}
                 </>
               ) : <div className="lx-notice">Online payment isn’t available for {COUNTRIES.find((c) => c.code === form.country)?.name} yet. Please choose another delivery country or contact us.</div>
             )}
@@ -1652,15 +1881,39 @@ export function Checkout() {
    ORDER CONFIRMATION  (data comes from the backend, verified by webhook)
    ========================================================================== */
 function OrderConfirmation({ id }) {
-  const { clear } = useShop();
+  const { clear, products } = useShop();
   const [state, setState] = useState({ status: "loading" });
   const load = useCallback(() => {
     if (!API) { setState({ status: "error", error: "The order service isn’t connected yet." }); return; }
     setState({ status: "loading" });
     api(`/api/orders/${encodeURIComponent(id)}`)
-      .then((order) => {
-        setState({ status: "ok", order });
-        if (order.paymentStatus === "paid") { clear(); store.del(K.draft); }
+      .then((response) => {
+        // The backend responds with { success, order }. Normalize its schema
+        // to the fields used by this page while supporting older responses.
+        const raw = response?.order || response;
+        const customer = raw.customer || raw.shippingAddress || {};
+        const normalized = {
+          ...raw,
+          number: raw.orderNumber || raw.number || raw._id,
+          shippingAddress: customer,
+          items: (raw.items || []).map((item) => {
+            const qty = Number(item.qty ?? item.quantity ?? 1);
+            const price = Number(item.price ?? 0);
+            return {
+              ...item,
+              id: String(item.id || item.productId || item._id || ""),
+              qty,
+              total: Number(item.total ?? price * qty),
+              image: item.image || "",
+            };
+          }),
+        };
+        setState({ status: "ok", order: normalized });
+        // Bank Transfer orders are placed even while payment is pending.
+        if (normalized.paymentStatus === "paid" || normalized.paymentMethod === "BANK_TRANSFER") {
+          clear();
+          store.del(K.draft);
+        }
       })
       .catch((e) => setState({ status: "error", error: e.message }));
   }, [id, clear]);
@@ -1679,13 +1932,14 @@ function OrderConfirmation({ id }) {
   const o = state.order;
   const cur = o.currency;
   const paid = o.paymentStatus === "paid";
+  const bankTransfer = o.paymentMethod === "BANK_TRANSFER";
   const a = o.shippingAddress || {};
   return (
     <section className="lx-page lx-order">
       <header className="lx-order__head">
-        <span className={`lx-order__mark ${paid ? "" : "is-pending"}`}><Icon name={paid ? "check" : "lock"} size={26} /></span>
-        <h1>{paid ? "Thank you for your order" : "Your payment is being confirmed"}</h1>
-        <p className="lx-muted">Order {o.number}{a.email ? `. A confirmation has been sent to ${a.email}.` : ""}</p>
+        <span className={`lx-order__mark ${(paid || bankTransfer) ? "" : "is-pending"}`}><Icon name={(paid || bankTransfer) ? "check" : "lock"} size={26} /></span>
+        <h1>{bankTransfer ? "Your order has been placed" : paid ? "Thank you for your order" : "Your payment is being confirmed"}</h1>
+        <p className="lx-muted">Order {o.number}{a.email ? `. Order details: ${a.email}.` : ""}</p>
       </header>
       <div className="lx-split">
         <div className="lx-order__blocks">
@@ -1693,10 +1947,10 @@ function OrderConfirmation({ id }) {
             <h2>Items</h2>
             <ul className="lx-mini">
               {(o.items || []).map((it) => {
-                const p = getProduct(it.id);
+                const p = products.find((item) => item.id === String(it.id));
                 return (
                   <li key={`${it.id}-${it.variant}`}>
-                    <span className="lx-mini__thumb"><ProductImage src={p?.image} alt="" name={it.name} /><b>{it.qty}</b></span>
+                    <span className="lx-mini__thumb"><ProductImage src={it.image ? absoluteImageUrl(it.image) : p?.image} alt="" name={it.name} /><b>{it.qty}</b></span>
                     <span className="lx-mini__name">{it.name}<small>{it.variant}</small></span>
                     <span>{formatIn(it.total, cur)}</span>
                   </li>
@@ -1707,7 +1961,7 @@ function OrderConfirmation({ id }) {
           <div className="lx-order__grid">
             <div className="lx-panel">
               <h2>Payment</h2>
-              <p>{paid ? "Paid" : o.paymentStatus === "failed" ? "Payment failed" : "Pending"}{o.paymentMethod ? `, ${o.paymentMethod}` : ""}</p>
+              <p>{bankTransfer ? "Direct Bank Transfer — payment verification pending" : paid ? "Paid" : o.paymentStatus === "failed" ? "Payment failed" : "Pending"}{o.paymentMethod && !bankTransfer ? `, ${o.paymentMethod}` : ""}</p>
             </div>
             <div className="lx-panel">
               <h2>Delivery</h2>
