@@ -1,58 +1,59 @@
 const getPaymentConfig = async (req, res) => {
-    try {
-        const country = String(
-            req.query.country || "IN"
-        ).toUpperCase();
+  try {
+    const country = String(req.query.country || "IN").toUpperCase();
 
-        const currency = String(
-            req.query.currency || (country === "IN" ? "INR" : "USD")
-        ).toUpperCase();
+    const currency = String(
+      req.query.currency || (country === "IN" ? "INR" : "USD")
+    ).toUpperCase();
 
-        // Only two payment methods for every country.
-        const methods = [
-            {
-                id: "PAYPAL",
-                label: "Pay securely with PayPal",
-                description: "Pay securely using your PayPal account or eligible card."
-            },
-            {
-                id: "BANK_TRANSFER",
-                label: "Direct Bank Transfer",
-                description: "Transfer the order amount directly to our bank account."
-            }
-        ];
+    // Available payment methods
+    const methods = [
+      {
+        id: "PAYPAL",
+        label: "Pay securely with PayPal",
+        description:
+          "Pay using your PayPal account or an eligible debit or credit card."
+      },
+      {
+        id: "BANK_TRANSFER",
+        label: "Direct Bank Transfer",
+        description:
+          "Transfer your payment directly to the official LUXOVIA LLP business account."
+      }
+    ];
 
-        const response = {
-            success: true,
-            methods,
-            chargeCurrency: currency
-        };
+    // LUXOVIA LLP Business Bank Account
+    const bankDetails = {
+      accountHolder: "M/S. LUXOVIA LLP",
+      bankName: "The South Indian Bank Ltd.",
+      accountNumber: "0671073000000673",
+      ifsc: "SIBL0000671",
+      micr: "671059803",
+      branch: "Kasaragod, Kerala, India",
+      accountType: "Current Account",
+      country: "India",
+      currency: "INR",
+      swiftBic: "SOININ55XXX"
+    };
 
-        // Bank transfer details are displayed worldwide.
-        // The beneficiary account is an Indian SBI account.
-        response.bankDetails = {
-            accountHolder: "Muhammed Shijil Nk",
-            bankName: "State Bank of India",
-            accountNumber: "41152856406",
-            ifsc: "SBIN0070774",
-            branch: "SBI Karuvarakundu",
-            country: "India",
-            currency: "INR",
-            swiftBic: process.env.BANK_SWIFT_BIC || ""
-        };
+    return res.status(200).json({
+      success: true,
+      country,
+      currency,
+      methods,
+      bankDetails
+    });
 
-        return res.status(200).json(response);
+  } catch (error) {
+    console.error("Payment configuration error:", error);
 
-    } catch (error) {
-        console.error("Payment config error:", error);
-
-        return res.status(500).json({
-            success: false,
-            message: "Unable to load payment methods."
-        });
-    }
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load payment configuration."
+    });
+  }
 };
 
 module.exports = {
-    getPaymentConfig
+  getPaymentConfig
 };
