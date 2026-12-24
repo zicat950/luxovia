@@ -12,7 +12,6 @@ import LuxoviaShop, {
   ProductGrid,
 } from "./Product.jsx";
 
-import { PRODUCTS, CATEGORIES } from "./product.js";
 
 import Offer from "./Offer.jsx";
 import OffersPage from "./Offer.jsx";
