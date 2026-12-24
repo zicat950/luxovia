@@ -1,66 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
-import { PRODUCTS } from "./product.js";
-import { ProductGrid } from "./Product.jsx";
+import { useMemo } from "react";
+import { ProductGrid, useProducts } from "./Product.jsx";
 import "./Offer.css";
 
-const TIMER_KEY = "luxovia_exclusive_offer_expiry";
-const OFFER_DURATION = 24 * 60 * 60 * 1000;
+function isOfferAvailable(product, now) {
+  if (product.isOffer !== true || Number(product.stock) <= 0) return false;
 
-function getExpiry() {
-  try {
-    const saved = Number(localStorage.getItem(TIMER_KEY));
-    if (saved && Number.isFinite(saved)) return saved;
-    const expiry = Date.now() + OFFER_DURATION;
-    localStorage.setItem(TIMER_KEY, String(expiry));
-    return expiry;
-  } catch {
-    return Date.now() + OFFER_DURATION;
-  }
-}
+  const start = product.offerStartAt ? new Date(product.offerStartAt).getTime() : null;
+  const end = product.offerEndAt ? new Date(product.offerEndAt).getTime() : null;
 
-function Countdown({ expiry, onExpire }) {
-  const [remaining, setRemaining] = useState(() => Math.max(0, expiry - Date.now()));
-
-  useEffect(() => {
-    const tick = () => {
-      const next = Math.max(0, expiry - Date.now());
-      setRemaining(next);
-      if (next <= 0) onExpire();
-    };
-    tick();
-    const timer = window.setInterval(tick, 1000);
-    return () => window.clearInterval(timer);
-  }, [expiry, onExpire]);
-
-  const totalSeconds = Math.floor(remaining / 1000);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-
-  return (
-    <div className="lxo-countdown" aria-label={`${hours} hours ${minutes} minutes ${seconds} seconds remaining`}>
-      <div><strong>{String(hours).padStart(2, "0")}</strong><span>Hours</span></div>
-      <b>:</b>
-      <div><strong>{String(minutes).padStart(2, "0")}</strong><span>Minutes</span></div>
-      <b>:</b>
-      <div><strong>{String(seconds).padStart(2, "0")}</strong><span>Seconds</span></div>
-    </div>
-  );
+  if (start !== null && Number.isFinite(start) && now < start) return false;
+  if (end !== null && Number.isFinite(end) && now > end) return false;
+  return true;
 }
 
 export default function OffersPage() {
-  const [expiry] = useState(getExpiry);
-  const [expired, setExpired] = useState(() => Date.now() >= expiry);
-  const onExpire = () => setExpired(true);
+  const { products, productsLoading, productsError, refreshProducts } = useProducts();
 
-  // This Product.jsx uses the local PRODUCTS catalogue, not a useProducts hook.
-  // compareAt is the original price and price is the current offer price.
-  const offerProducts = useMemo(
-    () => PRODUCTS.filter((product) =>
-      Number(product.compareAt) > Number(product.price) && Number(product.stock) > 0
-    ),
-    []
-  );
+  const offerProducts = useMemo(() => {
+    const now = Date.now();
+    return products.filter((product) => isOfferAvailable(product, now));
+  }, [products]);
 
   return (
     <div className="lx-root lxo-page">
@@ -70,18 +29,11 @@ export default function OffersPage() {
         <h1>Today's Exclusive<br /><em>Offers</em></h1>
         <p className="lxo-copy">
           Discover selected everyday favourites at exceptional prices.
-          Once this offer window closes, these savings are gone.
+          Explore the latest offers curated by LUXOVIA.
         </p>
-        {!expired ? (
-          <>
-            <p className="lxo-count-label">THIS OFFER ENDS IN</p>
-            <Countdown expiry={expiry} onExpire={onExpire} />
-          </>
-        ) : (
-          <div className="lxo-expired">This 24-hour offer window has ended.</div>
-        )}
+        <p className="lxo-count-label">LIMITED-TIME DEALS</p>
         <a className="lxo-cta" href="#lxo-deals">Explore the offers <span>↓</span></a>
-        <div className="lxo-hero__seal">24<br /><small>HOURS</small></div>
+        <div className="lxo-hero__seal">EX<br /><small>CLUSIVE</small></div>
       </section>
 
       <section className="lxo-deals lx-page" id="lxo-deals">
@@ -89,22 +41,28 @@ export default function OffersPage() {
           <div>
             <p className="lxo-overline">THE LIMITED EDITION</p>
             <h2>Exclusive savings</h2>
-            <p>Handpicked pieces. Special prices. Available while the timer lasts.</p>
+            <p>Handpicked pieces. Special prices. Available for a limited time.</p>
           </div>
           <span className="lxo-deal-count">{offerProducts.length} OFFERS</span>
         </header>
 
-        {expired ? (
+        {productsLoading ? (
           <div className="lxo-empty">
-            <h3>The offer has ended</h3>
-            <p>Thank you for visiting LUXOVIA. Check back for our next exclusive event.</p>
+            <h3>Loading exclusive offers...</h3>
+            <p>Please wait while we fetch the latest offers.</p>
+          </div>
+        ) : productsError && offerProducts.length === 0 ? (
+          <div className="lxo-empty">
+            <h3>Offers are temporarily unavailable</h3>
+            <p>We couldn't load the latest offers. Please try again.</p>
+            <button type="button" className="lxo-cta" onClick={refreshProducts}>Try again</button>
           </div>
         ) : offerProducts.length ? (
           <ProductGrid products={offerProducts} />
         ) : (
           <div className="lxo-empty">
             <h3>New offers are being prepared</h3>
-            <p>Add an original price (compareAt) higher than the selling price to a product in product.js to show it here.</p>
+            <p>Please check back soon for the latest LUXOVIA offers.</p>
           </div>
         )}
       </section>

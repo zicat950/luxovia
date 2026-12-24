@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import "./Admin.css";
 
-// Set VITE_API_URL in the FRONTEND project root .env file (same folder as package.json).
-// Example: VITE_API_URL=http://127.0.0.1:5000
-const API = String(import.meta.env.VITE_API_URL || "http://127.0.0.1:5000")
-  .trim()
-  .replace(/^["']|["']$/g, "")
-  .replace(/\/+$/, "")
-  .replace(/\/api$/i, "");
+// Backend API URL
+const API = "https://luxovia.onrender.com";
+
+console.log("LUXOVIA API URL:", API);
 
 console.log("LUXOVIA API URL:", API);
 
@@ -117,6 +114,9 @@ export default function Admin() {
   const [form, setForm] = useState(initialForm);
   const [images, setImages] = useState([]);
   const [previews, setPreviews] = useState([]);
+  const [offerForm, setOfferForm] = useState({ name: "", description: "", category: "home-cleaning", brand: "", originalPrice: "", offerPrice: "", stock: "", startAt: "", endAt: "" });
+  const [offerImages, setOfferImages] = useState([]);
+  const [offerPreviews, setOfferPreviews] = useState([]);
 
   const loadProducts = useCallback(async () => {
     if (!API) {
@@ -158,8 +158,9 @@ export default function Admin() {
   useEffect(() => {
     return () => {
       previews.forEach((url) => URL.revokeObjectURL(url));
+      offerPreviews.forEach((url) => URL.revokeObjectURL(url));
     };
-  }, [previews]);
+  }, [previews, offerPreviews]);
 
   const stats = useMemo(() => {
     return {
@@ -170,6 +171,11 @@ export default function Admin() {
       outOfStock: products.filter((p) => Number(p.stock || 0) <= 0).length,
     };
   }, [products]);
+
+  const offers = useMemo(() => products.filter((p) => p.isOffer === true), [products]);
+  const offerDiscount = offerForm.originalPrice && Number(offerForm.originalPrice) > 0
+    ? Math.max(0, Math.round((1 - Number(offerForm.offerPrice || 0) / Number(offerForm.originalPrice)) * 100))
+    : 0;
 
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
@@ -339,6 +345,63 @@ export default function Admin() {
     }
   };
 
+  const updateOfferField = (e) => {
+    const { name, value } = e.target;
+    setOfferForm((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleOfferImageChange = (e) => {
+    const selected = Array.from(e.target.files || []).filter((file) => file.type.startsWith("image/"));
+    if (offerImages.length + selected.length > 10) { setError("You can upload a maximum of 10 offer images."); return; }
+    setOfferImages((prev) => [...prev, ...selected]);
+    setOfferPreviews((prev) => [...prev, ...selected.map((file) => URL.createObjectURL(file))]);
+    e.target.value = "";
+  };
+
+  const resetOfferForm = () => {
+    offerPreviews.forEach((url) => URL.revokeObjectURL(url));
+    setOfferForm({ name: "", description: "", category: "home-cleaning", brand: "", originalPrice: "", offerPrice: "", stock: "", startAt: "", endAt: "" });
+    setOfferImages([]); setOfferPreviews([]);
+  };
+
+  const handleCreateOffer = async (e) => {
+    e.preventDefault();
+    if (!offerForm.name.trim() || !offerForm.description.trim() || !offerForm.originalPrice || !offerForm.offerPrice) {
+      setError("Please enter offer name, description, original price and discounted price."); return;
+    }
+    const original = Number(offerForm.originalPrice), discounted = Number(offerForm.offerPrice);
+    if (original <= 0 || discounted <= 0 || discounted >= original) { setError("Discounted price must be greater than zero and lower than the original price."); return; }
+    if (offerForm.startAt && offerForm.endAt && new Date(offerForm.endAt) <= new Date(offerForm.startAt)) { setError("Offer end date must be after the start date."); return; }
+    try {
+      setSaving(true); setError(""); setSuccess("");
+      const fd = new FormData();
+      fd.append("name", offerForm.name.trim()); fd.append("description", offerForm.description.trim());
+      fd.append("category", offerForm.category); fd.append("brand", offerForm.brand);
+      fd.append("price", String(discounted)); fd.append("offerPrice", String(discounted));
+      fd.append("originalPrice", String(original)); fd.append("stock", offerForm.stock || "0");
+      fd.append("isFeatured", "false"); fd.append("isOffer", "true");
+      if (offerForm.startAt) fd.append("offerStartAt", new Date(offerForm.startAt).toISOString());
+      if (offerForm.endAt) fd.append("offerEndAt", new Date(offerForm.endAt).toISOString());
+      offerImages.forEach((file) => fd.append("images", file));
+      const response = await fetch(`${API}/api/products`, { method: "POST", headers: { Accept: "application/json" }, body: fd });
+      const data = await readApiResponse(response);
+      setSuccess(data.message || "Offer created successfully."); resetOfferForm(); await loadProducts();
+    } catch (err) { setError(err.message || "Unable to create offer."); }
+    finally { setSaving(false); }
+  };
+
+  const toggleOfferStatus = async (product) => {
+    try {
+      setError(""); setSuccess("");
+      const response = await fetch(`${API}/api/products/offers/${product._id}/status`, {
+        method: "PATCH", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ isActive: product.isActive === false })
+      });
+      const data = await readApiResponse(response);
+      setSuccess(data.message || "Offer status updated."); await loadProducts();
+    } catch (err) { setError(err.message || "Unable to update offer status. Check that the offers status route is installed in the backend."); }
+  };
+
   const showAddProduct = () => {
     setActivePage("add");
     setError("");
@@ -412,6 +475,15 @@ export default function Admin() {
           </button>
 
           <button
+            className={activePage === "offers" ? "active" : ""}
+            onClick={() => { setActivePage("offers"); setError(""); setSuccess(""); setSidebarOpen(false); }}
+          >
+            <Icon name="box" />
+            <span>Offers</span>
+            <small>{offers.length}</small>
+          </button>
+
+          <button
             className={activePage === "add" ? "active" : ""}
             onClick={showAddProduct}
           >
@@ -464,6 +536,8 @@ export default function Admin() {
                   ? "Dashboard"
                   : activePage === "products"
                   ? "Products"
+                  : activePage === "offers"
+                  ? "Offers Management"
                   : "Add New Product"}
               </h1>
             </div>
@@ -653,6 +727,41 @@ export default function Admin() {
             </>
           )}
 
+
+          {/* OFFERS MANAGEMENT */}
+          {activePage === "offers" && (
+            <>
+              <div className="lx-admin-page-intro">
+                <div><h2>Create & Manage Offers</h2><p>Offers are stored in MongoDB and displayed separately from regular products.</p></div>
+              </div>
+              <form className="lx-admin-card lx-admin-offer-form" onSubmit={handleCreateOffer}>
+                <div className="lx-admin-card-heading"><div><h3>New Offer</h3><p>Add product images, pricing and an optional offer schedule.</p></div></div>
+                <div className="lx-admin-two-fields">
+                  <div className="lx-admin-field"><label>Offer / Product Name *</label><input name="name" value={offerForm.name} onChange={updateOfferField} required placeholder="Enter offer name" /></div>
+                  <div className="lx-admin-field"><label>Brand</label><input name="brand" value={offerForm.brand} onChange={updateOfferField} placeholder="Brand name" /></div>
+                </div>
+                <div className="lx-admin-field"><label>Description *</label><textarea name="description" rows="3" value={offerForm.description} onChange={updateOfferField} required placeholder="Describe this offer" /></div>
+                <div className="lx-admin-three-fields">
+                  <div className="lx-admin-field"><label>Category</label><select name="category" value={offerForm.category} onChange={updateOfferField}>{CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+                  <div className="lx-admin-field"><label>Original Price (₹) *</label><input type="number" min="0.01" step="0.01" name="originalPrice" value={offerForm.originalPrice} onChange={updateOfferField} required /></div>
+                  <div className="lx-admin-field"><label>Discounted Price (₹) *</label><input type="number" min="0.01" step="0.01" name="offerPrice" value={offerForm.offerPrice} onChange={updateOfferField} required /></div>
+                </div>
+                <div className="lx-admin-offer-summary">Discount: <strong>{offerDiscount}% OFF</strong> <span>•</span> You save ₹{Math.max(0, Number(offerForm.originalPrice || 0) - Number(offerForm.offerPrice || 0)).toLocaleString("en-IN")}</div>
+                <div className="lx-admin-two-fields">
+                  <div className="lx-admin-field"><label>Stock Quantity</label><input type="number" min="0" name="stock" value={offerForm.stock} onChange={updateOfferField} placeholder="100" /></div>
+                  <div className="lx-admin-field"><label>Offer Images (up to 10)</label><input className="lx-admin-file-input" type="file" accept="image/*" multiple onChange={handleOfferImageChange} /></div>
+                </div>
+                {offerPreviews.length > 0 && <div className="lx-admin-image-grid">{offerPreviews.map((src, i) => <div className="lx-admin-image-preview" key={src}><img src={src} alt={`Offer ${i+1}`} /><button type="button" onClick={() => { URL.revokeObjectURL(src); setOfferPreviews(prev => prev.filter((_,j) => j !== i)); setOfferImages(prev => prev.filter((_,j) => j !== i)); }}><Icon name="trash" size={15} /></button></div>)}</div>}
+                <div className="lx-admin-two-fields">
+                  <div className="lx-admin-field"><label>Offer Starts (optional)</label><input type="datetime-local" name="startAt" value={offerForm.startAt} onChange={updateOfferField} /></div>
+                  <div className="lx-admin-field"><label>Offer Ends (optional)</label><input type="datetime-local" name="endAt" value={offerForm.endAt} onChange={updateOfferField} /></div>
+                </div>
+                <div className="lx-admin-form-actions"><button type="button" className="lx-admin-secondary" onClick={resetOfferForm} disabled={saving}>Reset</button><button type="submit" className="lx-admin-submit" disabled={saving}>{saving ? "Saving Offer..." : "Publish Offer"}<Icon name="arrow" size={17} /></button></div>
+              </form>
+              <div className="lx-admin-section-heading"><div><h2>Existing Offers</h2><p>Only products marked as offers are listed here.</p></div><button onClick={loadProducts}><Icon name="refresh" size={16} /> Refresh</button></div>
+              <div className="lx-admin-offer-list">{loading ? <p>Loading offers...</p> : offers.length === 0 ? <p>No offers have been created yet.</p> : offers.map((offer) => <div className="lx-admin-offer-row" key={offer._id}><div className="lx-admin-offer-thumb">{offer.images?.[0] ? <img src={getImageUrl(offer.images[0])} alt={offer.name} /> : <Icon name="image" />}</div><div className="lx-admin-offer-info"><strong>{offer.name}</strong><span>₹{Number(offer.originalPrice || 0).toLocaleString("en-IN")} → ₹{Number(offer.offerPrice || offer.price || 0).toLocaleString("en-IN")}</span><small>{offer.isActive === false ? "Inactive" : "Active"}{offer.offerStartAt ? ` · Starts ${new Date(offer.offerStartAt).toLocaleString()}` : ""}{offer.offerEndAt ? ` · Ends ${new Date(offer.offerEndAt).toLocaleString()}` : ""}</small></div><button type="button" className="lx-admin-secondary" onClick={() => toggleOfferStatus(offer)}>{offer.isActive === false ? "Activate" : "Deactivate"}</button></div>)}</div>
+            </>
+          )}
 
           {/* ADD PRODUCT */}
 

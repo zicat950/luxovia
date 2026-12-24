@@ -5,17 +5,25 @@ const upload = require("../middleware/upload");
 
 const {
     getProducts,
+    getOffers,
     getProductBySlug,
-    createProduct
+    createProduct,
+    updateOfferStatus
 } = require("../controllers/productController");
 
-// GET ALL PRODUCTS
+// GET ALL ACTIVE PRODUCTS
 router.get("/", getProducts);
+
+// GET ONLY ACTIVE OFFERS
+router.get("/offers", getOffers);
+
+// ACTIVATE / DEACTIVATE OFFER
+router.patch("/offers/:id/status", updateOfferStatus);
 
 // GET SINGLE PRODUCT
 router.get("/:slug", getProductBySlug);
 
-// ADD PRODUCT
+// CREATE PRODUCT OR OFFER
 router.post("/", upload.array("images", 10), createProduct);
 
 module.exports = router;

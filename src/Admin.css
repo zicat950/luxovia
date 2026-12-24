@@ -1295,3 +1295,19 @@
   }
 
 }
+
+/* OFFERS MANAGEMENT */
+.lx-admin-offer-form { margin-bottom: 28px; }
+.lx-admin-offer-summary { margin: 4px 0 20px; padding: 14px 16px; border-radius: 10px; background: #f8f5ef; color: #65605a; }
+.lx-admin-offer-summary strong { color: #927344; margin: 0 5px; }
+.lx-admin-file-input { width: 100%; padding: 12px; border: 1px dashed var(--admin-border); border-radius: 9px; background: #fafafa; }
+.lx-admin-offer-list { display: grid; gap: 10px; margin-bottom: 30px; }
+.lx-admin-offer-list > p { padding: 24px; color: var(--admin-muted); background: #fff; border: 1px solid var(--admin-border); border-radius: 12px; }
+.lx-admin-offer-row { display: flex; align-items: center; gap: 15px; padding: 13px 16px; background: #fff; border: 1px solid var(--admin-border); border-radius: 12px; }
+.lx-admin-offer-thumb { width: 64px; height: 64px; flex: 0 0 64px; display: grid; place-items: center; overflow: hidden; border-radius: 9px; background: #f4f4f4; color: var(--admin-muted); }
+.lx-admin-offer-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.lx-admin-offer-info { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
+.lx-admin-offer-info strong { color: var(--admin-text); }
+.lx-admin-offer-info span { font-weight: 700; }
+.lx-admin-offer-info small { color: var(--admin-muted); font-size: 11px; }
+@media (max-width: 560px) { .lx-admin-offer-row { align-items: flex-start; flex-wrap: wrap; } .lx-admin-offer-row > button { margin-left: 79px; } }

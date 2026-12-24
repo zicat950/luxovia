@@ -112,6 +112,10 @@ function normalizeApiProduct(raw) {
     images,
     isFeatured: Boolean(raw.isFeatured),
     isActive: raw.isActive !== false,
+    // Offer details from MongoDB
+    isOffer: raw.isOffer === true,
+    offerStartAt: raw.offerStartAt || null,
+    offerEndAt: raw.offerEndAt || null,
   };
 }
 function mergeCatalogue(apiProducts = []) {
@@ -1117,11 +1121,18 @@ function ShopListing({ route }) {
     return `/shop${s ? `?${s}` : ""}`;
   };
   const list = useMemo(() => {
-    const l = products.filter((p) => (cat === "all" || p.category === cat) && (!deals || p.compareAt));
+    const l = products.filter((p) =>
+      (cat === "all" || p.category === cat) &&
+      (!deals || p.isOffer === true)
+    );
     return SORTS[sort].fn ? [...l].sort(SORTS[sort].fn) : l;
   }, [cat, deals, sort, products]);
   const counts = useMemo(() => Object.fromEntries(CATEGORIES.map((c) => [
-    c.id, products.filter((p) => (c.id === "all" || p.category === c.id) && (!deals || p.compareAt)).length,
+    c.id,
+    products.filter((p) =>
+      (c.id === "all" || p.category === c.id) &&
+      (!deals || p.isOffer === true)
+    ).length,
   ])), [deals, products]);
 
   return (

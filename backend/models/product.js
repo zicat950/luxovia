@@ -1,3 +1,4 @@
+javascript
 const mongoose = require("mongoose");
 
 const productSchema = new mongoose.Schema(
@@ -87,6 +88,22 @@ const productSchema = new mongoose.Schema(
     isActive: {
       type: Boolean,
       default: true
+    },
+
+    // EXCLUSIVE OFFER SETTINGS
+    isOffer: {
+      type: Boolean,
+      default: false
+    },
+
+    offerStartAt: {
+      type: Date,
+      default: null
+    },
+
+    offerEndAt: {
+      type: Date,
+      default: null
     }
   },
   {
