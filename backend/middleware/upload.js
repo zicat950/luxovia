@@ -17,7 +17,10 @@ const storage = multer.diskStorage({
         const uniqueName =
             Date.now() + "-" + Math.round(Math.random() * 1E9);
 
-        cb(null, uniqueName + path.extname(file.originalname).toLowerCase());
+        cb(
+            null,
+            uniqueName + path.extname(file.originalname).toLowerCase()
+        );
     }
 });
 
@@ -39,7 +42,7 @@ const upload = multer({
     storage,
     fileFilter,
     limits: {
-        fileSize: 5 * 1024 * 1024,
+        fileSize: 15 * 1024 * 1024,
         files: 10
     }
 });

@@ -66,7 +66,7 @@ import ProductReviews from "./Reviews.jsx";
 
 const ENV = import.meta.env || {};
 
-const API = "https://luxovia.onrender.com";
+const API = (ENV.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "");
 const absoluteImageUrl = (value) => {
   if (!value) return "";
   if (/^(https?:|data:|blob:)/i.test(value)) return value;
@@ -1123,7 +1123,7 @@ function ShopListing({ route }) {
   const list = useMemo(() => {
     const l = products.filter((p) =>
       (cat === "all" || p.category === cat) &&
-      (!deals || p.isOffer === true)
+      (deals ? p.isOffer === true : p.isOffer !== true)
     );
     return SORTS[sort].fn ? [...l].sort(SORTS[sort].fn) : l;
   }, [cat, deals, sort, products]);
@@ -1131,7 +1131,7 @@ function ShopListing({ route }) {
     c.id,
     products.filter((p) =>
       (c.id === "all" || p.category === c.id) &&
-      (!deals || p.isOffer === true)
+      (deals ? p.isOffer === true : p.isOffer !== true)
     ).length,
   ])), [deals, products]);
 
