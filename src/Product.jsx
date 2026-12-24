@@ -59,7 +59,7 @@ import { createPortal } from "react-dom";
 import {
   CATEGORIES, PRODUCTS, COUNTRIES, BASE_CURRENCY, TAX_RULES, RETURN_POLICY,
   getZone, categoryName, discountPercent, fractionDigits,
-} from "./product.js";
+} from "./Product.js";
 import "./Product.css";
 import ProductReviews from "./Reviews.jsx";
 /* ── Config & utilities ───────────────────────────── */
