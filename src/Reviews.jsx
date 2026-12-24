@@ -9,7 +9,7 @@
    Without VITE_API_URL, reviews are stored in this browser only (IndexedDB), for preview. */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { PRODUCTS } from "./product.js";
+import { PRODUCTS } from "./Product.js";
 import "./Reviews.css";
 
 const ENV = import.meta.env || {};
