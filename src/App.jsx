@@ -18,7 +18,7 @@ import OffersPage from "./Offer.jsx";
 import Admin from "./Admin.jsx";
 
 import "./App.css";
-import { PRODUCTS } from "./Product.js";
+import { PRODUCTS, CATEGORIES } from "./Product.js";
 function HomeShop() {
   const [category, setCategory] = useState("all");
 
