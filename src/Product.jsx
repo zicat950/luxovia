@@ -66,7 +66,9 @@ import ProductReviews from "./Reviews.jsx";
 
 const ENV = import.meta.env || {};
 
-const API = (ENV.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "");
+const API = (
+  ENV.VITE_API_URL || "https://luxovia.onrender.com"
+).replace(/\/$/, "");
 const absoluteImageUrl = (value) => {
   if (!value) return "";
   if (/^(https?:|data:|blob:)/i.test(value)) return value;
@@ -111,11 +113,11 @@ function normalizeApiProduct(raw) {
     image: images[0] || "",
     images,
     isFeatured: Boolean(raw.isFeatured),
-    isActive: raw.isActive !== false,
-    // Offer details from MongoDB
     isOffer: raw.isOffer === true,
-    offerStartAt: raw.offerStartAt || null,
-    offerEndAt: raw.offerEndAt || null,
+offerStartAt: raw.offerStartAt || null,
+offerEndAt: raw.offerEndAt || null,
+    isActive: raw.isActive !== false,
+
   };
 }
 function mergeCatalogue(apiProducts = []) {
