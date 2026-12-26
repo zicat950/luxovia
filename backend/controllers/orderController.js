@@ -7,8 +7,7 @@ const PAYPAL_BASE =
         ? "https://api-m.paypal.com"
         : "https://api-m.sandbox.paypal.com";
 
-// PayPal-supported currencies.
-// Availability also depends on your PayPal merchant account.
+// PayPal-supported currencies
 const PAYPAL_CURRENCIES = new Set([
     "USD", "EUR", "GBP", "CAD", "AUD", "JPY",
     "CHF", "SGD", "HKD", "NZD", "SEK", "DKK",
@@ -187,7 +186,6 @@ async function buildOrderItems(items) {
             throw new Error("Invalid product or quantity.");
         }
 
-        // Existing static products
         const staticProduct = STATIC_PRODUCTS.find(
             product => product.id === id
         );
@@ -211,7 +209,6 @@ async function buildOrderItems(items) {
             continue;
         }
 
-        // Products created from the Admin dashboard
         if (!/^[a-f\d]{24}$/i.test(id)) {
             throw new Error(`Invalid product: ${id}`);
         }
@@ -274,7 +271,7 @@ async function buildOrderItems(items) {
     };
 }
 
-// Create a Bank Transfer order or PayPal checkout session.
+// CREATE CHECKOUT SESSION
 const createCheckoutSession = async (req, res) => {
     try {
         const {
@@ -311,7 +308,6 @@ const createCheckoutSession = async (req, res) => {
             });
         }
 
-        // Only PayPal and Bank Transfer are accepted.
         if (
             !["PAYPAL", "BANK_TRANSFER"].includes(paymentMethod)
         ) {
@@ -347,13 +343,10 @@ const createCheckoutSession = async (req, res) => {
             subtotal
         );
 
-        // Exchange rates are needed only for PayPal.
         const rates = paymentMethod === "PAYPAL"
             ? await getExchangeRates()
             : null;
 
-        // Bank Transfer is recorded in INR because
-        // the supplied beneficiary account is in India.
         const chargeCurrency =
             paymentMethod === "BANK_TRANSFER"
                 ? "INR"
@@ -380,8 +373,6 @@ const createCheckoutSession = async (req, res) => {
             chargeCurrency
         );
 
-        // Frontend tax figures are estimates.
-        // No additional tax is collected here.
         const tax = 0;
         const discount = 0;
 
@@ -429,7 +420,7 @@ const createCheckoutSession = async (req, res) => {
             orderStatus: "placed"
         });
 
-        // Direct Bank Transfer order.
+        // BANK TRANSFER
         if (paymentMethod === "BANK_TRANSFER") {
             return res.status(201).json({
                 success: true,
@@ -442,7 +433,7 @@ const createCheckoutSession = async (req, res) => {
             });
         }
 
-        // PayPal checkout.
+        // PAYPAL CHECKOUT
         const accessToken = await getPayPalAccessToken();
 
         const backendUrl =
@@ -547,7 +538,7 @@ const createCheckoutSession = async (req, res) => {
     }
 };
 
-// Capture PayPal payment after customer approval.
+// CAPTURE PAYPAL PAYMENT
 const capturePayPalOrder = async (req, res) => {
     try {
         const orderId = String(
@@ -654,7 +645,7 @@ const capturePayPalOrder = async (req, res) => {
     }
 };
 
-// Get order details for confirmation / tracking page.
+// GET ORDER DETAILS
 const getOrder = async (req, res) => {
     try {
         const order = await Order.findById(
@@ -701,10 +692,12 @@ const getOrder = async (req, res) => {
     }
 };
 
-// ADMIN: Get all customer orders
+// ADMIN: ONLY VERIFIED / PAID ORDERS
 const getAllOrders = async (req, res) => {
     try {
-        const orders = await Order.find()
+        const orders = await Order.find({
+            paymentStatus: "paid"
+        })
             .sort({ createdAt: -1 })
             .select("-__v");
 
@@ -713,56 +706,123 @@ const getAllOrders = async (req, res) => {
             count: orders.length,
             orders
         });
+
     } catch (error) {
         console.error("Admin orders error:", error);
+
         return res.status(500).json({
             success: false,
-            message: "Unable to retrieve orders."
+            message: "Unable to retrieve verified orders."
         });
     }
 };
 
+// ADMIN: GET PENDING BANK TRANSFERS
+const getPendingBankTransfers = async (req, res) => {
+    try {
+        const orders = await Order.find({
+            paymentMethod: "BANK_TRANSFER",
+            paymentStatus: "pending"
+        })
+            .sort({ createdAt: -1 })
+            .select("-__v");
 
-// ADMIN: Dashboard statistics
+        return res.json({
+            success: true,
+            count: orders.length,
+            orders
+        });
+
+    } catch (error) {
+        console.error(
+            "Pending bank transfers error:",
+            error
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to retrieve pending bank transfers."
+        });
+    }
+};
+
+// ADMIN: VERIFY BANK TRANSFER
+const verifyBankTransfer = async (req, res) => {
+    try {
+        const order = await Order.findOne({
+            _id: req.params.id,
+            paymentMethod: "BANK_TRANSFER",
+            paymentStatus: "pending"
+        });
+
+        if (!order) {
+            return res.status(404).json({
+                success: false,
+                message:
+                    "Pending bank transfer not found or already processed."
+            });
+        }
+
+        // Only verify after checking the actual bank account.
+        order.paymentStatus = "paid";
+
+        if (order.orderStatus === "placed") {
+            order.orderStatus = "confirmed";
+        }
+
+        await order.save();
+
+        return res.json({
+            success: true,
+            message:
+                "Bank transfer verified successfully. Order is now visible in Orders.",
+            order
+        });
+
+    } catch (error) {
+        console.error(
+            "Bank transfer verification error:",
+            error
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to verify bank transfer."
+        });
+    }
+};
+
+// ADMIN DASHBOARD STATISTICS
 const getDashboardStats = async (req, res) => {
     try {
-        const orders = await Order.find();
-
-        const totalOrders = orders.length;
-
-        const totalSales = orders
-            .filter(order => order.paymentStatus === "paid")
-            .reduce((sum, order) => sum + Number(order.total), 0);
-
-        const paidOrders = orders.filter(
-            order => order.paymentStatus === "paid"
-        ).length;
-
-        const pendingOrders = orders.filter(
-            order => order.paymentStatus === "pending"
-        ).length;
-
-        const failedOrders = orders.filter(
-            order => order.paymentStatus === "failed"
-        ).length;
-
-        const refundedOrders = orders.filter(
-            order => order.paymentStatus === "refunded"
-        ).length;
+        const [
+            totalOrders,
+            paidOrders,
+            pendingOrders,
+            failedOrders,
+            refundedOrders
+        ] = await Promise.all([
+            Order.countDocuments(),
+            Order.countDocuments({ paymentStatus: "paid" }),
+            Order.countDocuments({ paymentStatus: "pending" }),
+            Order.countDocuments({ paymentStatus: "failed" }),
+            Order.countDocuments({ paymentStatus: "refunded" })
+        ]);
 
         return res.json({
             success: true,
             stats: {
-                totalOrders,
-                totalSales,
+                totalOrders: paidOrders,
                 paidOrders,
                 pendingOrders,
                 failedOrders,
                 refundedOrders
             }
         });
+
     } catch (error) {
         console.error("Dashboard stats error:", error);
+
         return res.status(500).json({
             success: false,
             message: "Unable to retrieve dashboard statistics."
@@ -770,8 +830,7 @@ const getDashboardStats = async (req, res) => {
     }
 };
 
-
-// ADMIN: Update order delivery status
+// ADMIN: UPDATE ORDER DELIVERY STATUS
 const updateOrderStatus = async (req, res) => {
     try {
         const { orderStatus } = req.body;
@@ -793,16 +852,22 @@ const updateOrderStatus = async (req, res) => {
             });
         }
 
-        const order = await Order.findByIdAndUpdate(
-            req.params.id,
+        const order = await Order.findOneAndUpdate(
+            {
+                _id: req.params.id,
+                paymentStatus: "paid"
+            },
             { orderStatus },
-            { new: true, runValidators: true }
+            {
+                new: true,
+                runValidators: true
+            }
         );
 
         if (!order) {
             return res.status(404).json({
                 success: false,
-                message: "Order not found."
+                message: "Verified order not found."
             });
         }
 
@@ -811,8 +876,13 @@ const updateOrderStatus = async (req, res) => {
             message: "Order status updated successfully.",
             order
         });
+
     } catch (error) {
-        console.error("Update order status error:", error);
+        console.error(
+            "Update order status error:",
+            error
+        );
+
         return res.status(500).json({
             success: false,
             message: "Unable to update order status."
@@ -820,12 +890,14 @@ const updateOrderStatus = async (req, res) => {
     }
 };
 
-
+// EXPORT ALL FUNCTIONS
 module.exports = {
     createCheckoutSession,
     capturePayPalOrder,
     getOrder,
     getAllOrders,
+    getPendingBankTransfers,
+    verifyBankTransfer,
     getDashboardStats,
     updateOrderStatus
 };
