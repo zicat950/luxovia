@@ -25,6 +25,12 @@ async function readApiResponse(response) {
     );
   }
 
+  if (response.status === 401) {
+    localStorage.removeItem("adminToken");
+    window.dispatchEvent(new Event("luxovia-admin-unauthorized"));
+    throw new Error(data.message || "Your admin session has expired. Please log in again.");
+  }
+
   if (!response.ok) {
     throw new Error(data.message || `API request failed (HTTP ${response.status}).`);
   }
@@ -101,6 +107,12 @@ function Icon({ name, size = 20 }) {
 }
 
 export default function Admin() {
+  const [token, setToken] = useState(() => localStorage.getItem("adminToken") || "");
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginLoading, setLoginLoading] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  const [adminName, setAdminName] = useState(() => localStorage.getItem("adminName") || "Administrator");
   const [activePage, setActivePage] = useState("dashboard");
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -152,8 +164,54 @@ export default function Admin() {
   }, []);
 
   useEffect(() => {
-    loadProducts();
-  }, [loadProducts]);
+    if (token) loadProducts();
+    else setLoading(false);
+  }, [token, loadProducts]);
+
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      setToken("");
+      setAdminName("Administrator");
+      setLoginError("Your session expired. Please log in again.");
+    };
+    window.addEventListener("luxovia-admin-unauthorized", handleUnauthorized);
+    return () => window.removeEventListener("luxovia-admin-unauthorized", handleUnauthorized);
+  }, []);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setLoginLoading(true);
+    setLoginError("");
+    try {
+      const response = await fetch(`${API}/api/admin/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword }),
+      });
+      const data = await readApiResponse(response);
+      if (!data.token) throw new Error("Login response did not include a token.");
+      localStorage.setItem("adminToken", data.token);
+      localStorage.setItem("adminName", data.admin?.name || "Administrator");
+      setAdminName(data.admin?.name || "Administrator");
+      setToken(data.token);
+      setLoginPassword("");
+    } catch (err) {
+      setLoginError(err.message || "Unable to log in. Check your email and password.");
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem("adminToken");
+    localStorage.removeItem("adminName");
+    setToken("");
+    setAdminName("Administrator");
+    setProducts([]);
+    setLoginEmail("");
+    setLoginPassword("");
+    setLoginError("");
+  };
 
   useEffect(() => {
     return () => {
@@ -317,7 +375,7 @@ export default function Admin() {
 
       const response = await fetch(`${API}/api/products`, {
         method: "POST",
-        headers: { Accept: "application/json" },
+        headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
         body: formData,
       });
 
@@ -383,7 +441,7 @@ export default function Admin() {
       if (offerForm.startAt) fd.append("offerStartAt", new Date(offerForm.startAt).toISOString());
       if (offerForm.endAt) fd.append("offerEndAt", new Date(offerForm.endAt).toISOString());
       offerImages.forEach((file) => fd.append("images", file));
-      const response = await fetch(`${API}/api/products`, { method: "POST", headers: { Accept: "application/json" }, body: fd });
+      const response = await fetch(`${API}/api/products`, { method: "POST", headers: { Accept: "application/json", Authorization: `Bearer ${token}` }, body: fd });
       const data = await readApiResponse(response);
       setSuccess(data.message || "Offer created successfully."); resetOfferForm(); await loadProducts();
     } catch (err) { setError(err.message || "Unable to create offer."); }
@@ -394,7 +452,7 @@ export default function Admin() {
     try {
       setError(""); setSuccess("");
       const response = await fetch(`${API}/api/products/offers/${product._id}/status`, {
-        method: "PATCH", headers: { "Content-Type": "application/json", Accept: "application/json" },
+        method: "PATCH", headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ isActive: product.isActive === false })
       });
       const data = await readApiResponse(response);
@@ -423,6 +481,26 @@ export default function Admin() {
 
   const categoryLabel = (id) =>
     CATEGORIES.find((c) => c.id === id)?.name || id || "Uncategorised";
+
+  if (!token) {
+    return (
+      <div className="lx-admin-login-page">
+        <form className="lx-admin-login-card" onSubmit={handleLogin}>
+          <div className="lx-admin-login-mark">L</div>
+          <span className="lx-admin-login-eyebrow">LUXOVIA STORE</span>
+          <h1>Admin Login</h1>
+          <p>Sign in to manage your store dashboard.</p>
+          {loginError && <div className="lx-admin-login-error" role="alert">{loginError}</div>}
+          <label htmlFor="admin-email">Email address</label>
+          <input id="admin-email" type="email" autoComplete="username" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} placeholder="Enter admin email" required />
+          <label htmlFor="admin-password">Password</label>
+          <input id="admin-password" type="password" autoComplete="current-password" value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} placeholder="Enter password" required />
+          <button type="submit" disabled={loginLoading}>{loginLoading ? "Signing in..." : "Sign In to Dashboard"}</button>
+          <small>Authorised administrators only</small>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className="lx-admin">
@@ -497,7 +575,7 @@ export default function Admin() {
           <div className="lx-admin-profile">
             <div className="lx-admin-avatar">A</div>
             <div>
-              <strong>Administrator</strong>
+              <strong>{adminName}</strong>
               <span>LUXOVIA Store</span>
             </div>
           </div>
@@ -553,7 +631,8 @@ export default function Admin() {
                 : "Store Disconnected"}
             </span>
 
-            <div className="lx-admin-top-avatar">A</div>
+            <button type="button" className="lx-admin-logout" onClick={handleLogout}>Logout</button>
+            <div className="lx-admin-top-avatar">{(adminName || "A").charAt(0).toUpperCase()}</div>
           </div>
 
         </header>

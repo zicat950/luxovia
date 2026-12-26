@@ -701,8 +701,131 @@ const getOrder = async (req, res) => {
     }
 };
 
+// ADMIN: Get all customer orders
+const getAllOrders = async (req, res) => {
+    try {
+        const orders = await Order.find()
+            .sort({ createdAt: -1 })
+            .select("-__v");
+
+        return res.json({
+            success: true,
+            count: orders.length,
+            orders
+        });
+    } catch (error) {
+        console.error("Admin orders error:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to retrieve orders."
+        });
+    }
+};
+
+
+// ADMIN: Dashboard statistics
+const getDashboardStats = async (req, res) => {
+    try {
+        const orders = await Order.find();
+
+        const totalOrders = orders.length;
+
+        const totalSales = orders
+            .filter(order => order.paymentStatus === "paid")
+            .reduce((sum, order) => sum + Number(order.total), 0);
+
+        const paidOrders = orders.filter(
+            order => order.paymentStatus === "paid"
+        ).length;
+
+        const pendingOrders = orders.filter(
+            order => order.paymentStatus === "pending"
+        ).length;
+
+        const failedOrders = orders.filter(
+            order => order.paymentStatus === "failed"
+        ).length;
+
+        const refundedOrders = orders.filter(
+            order => order.paymentStatus === "refunded"
+        ).length;
+
+        return res.json({
+            success: true,
+            stats: {
+                totalOrders,
+                totalSales,
+                paidOrders,
+                pendingOrders,
+                failedOrders,
+                refundedOrders
+            }
+        });
+    } catch (error) {
+        console.error("Dashboard stats error:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to retrieve dashboard statistics."
+        });
+    }
+};
+
+
+// ADMIN: Update order delivery status
+const updateOrderStatus = async (req, res) => {
+    try {
+        const { orderStatus } = req.body;
+
+        const allowedStatuses = [
+            "placed",
+            "confirmed",
+            "processing",
+            "shipped",
+            "out_for_delivery",
+            "delivered",
+            "cancelled"
+        ];
+
+        if (!allowedStatuses.includes(orderStatus)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid order status."
+            });
+        }
+
+        const order = await Order.findByIdAndUpdate(
+            req.params.id,
+            { orderStatus },
+            { new: true, runValidators: true }
+        );
+
+        if (!order) {
+            return res.status(404).json({
+                success: false,
+                message: "Order not found."
+            });
+        }
+
+        return res.json({
+            success: true,
+            message: "Order status updated successfully.",
+            order
+        });
+    } catch (error) {
+        console.error("Update order status error:", error);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to update order status."
+        });
+    }
+};
+
+
 module.exports = {
     createCheckoutSession,
     capturePayPalOrder,
-    getOrder
+    getOrder,
+    getAllOrders,
+    getDashboardStats,
+    updateOrderStatus
 };

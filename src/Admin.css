@@ -1311,3 +1311,41 @@
 .lx-admin-offer-info span { font-weight: 700; }
 .lx-admin-offer-info small { color: var(--admin-muted); font-size: 11px; }
 @media (max-width: 560px) { .lx-admin-offer-row { align-items: flex-start; flex-wrap: wrap; } .lx-admin-offer-row > button { margin-left: 79px; } }
+
+
+/* Secure administrator sign-in */
+.lx-admin-login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(circle at top, #303033 0, #171719 45%, #0d0d0e 100%);
+  font-family: Inter, Arial, sans-serif;
+}
+.lx-admin-login-card {
+  width: min(100%, 430px);
+  padding: 42px;
+  border: 1px solid rgba(182,155,112,.35);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 24px 80px rgba(0,0,0,.35);
+  display: flex;
+  flex-direction: column;
+}
+.lx-admin-login-mark {
+  width: 52px; height: 52px; display: grid; place-items: center;
+  margin-bottom: 22px; background: #17191e; color: #c8ad80;
+  font-family: Georgia, serif; font-size: 30px; border-radius: 12px;
+}
+.lx-admin-login-eyebrow { color: #a88d62; font-size: 11px; letter-spacing: 2px; font-weight: 700; }
+.lx-admin-login-card h1 { margin: 8px 0; color: #191a1d; font-size: 29px; }
+.lx-admin-login-card p { margin: 0 0 28px; color: #777; line-height: 1.6; }
+.lx-admin-login-card label { margin: 14px 0 7px; color: #292929; font-weight: 600; font-size: 13px; }
+.lx-admin-login-card input { width: 100%; min-height: 46px; padding: 0 13px; border: 1px solid #dedede; border-radius: 8px; outline: none; color: #222; background: #fff; }
+.lx-admin-login-card input:focus { border-color: #b69b70; box-shadow: 0 0 0 3px rgba(182,155,112,.13); }
+.lx-admin-login-card button { min-height: 48px; margin-top: 24px; border: 0; border-radius: 8px; background: #17191e; color: #fff; font-weight: 700; cursor: pointer; }
+.lx-admin-login-card button:disabled { opacity: .65; cursor: wait; }
+.lx-admin-login-card small { margin-top: 18px; text-align: center; color: #929292; }
+.lx-admin-login-error { padding: 11px 12px; border-radius: 7px; background: #fff0f0; color: #a52828; font-size: 13px; line-height: 1.5; }
+.lx-admin-logout { border: 1px solid #e5e5e5; background: #fff; color: #333; padding: 9px 14px; border-radius: 7px; cursor: pointer; font-weight: 600; }
+@media (max-width: 520px) { .lx-admin-login-card { padding: 30px 22px; } }
