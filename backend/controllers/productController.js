@@ -17,6 +17,7 @@ const toArray = (value) => {
 
     try {
         const parsed = JSON.parse(value);
+
         if (Array.isArray(parsed)) return parsed;
     } catch (error) {
         // Keep normal string values
@@ -281,18 +282,12 @@ exports.createProduct = async (req, res) => {
             category,
             brand: brand || "",
 
-            // Offer uses discounted price
             price: markedAsOffer
                 ? numericOffer
                 : numericPrice,
 
-            originalPrice: markedAsOffer
-                ? numericOriginal
-                : numericOriginal,
-
-            offerPrice: markedAsOffer
-                ? numericOffer
-                : numericOffer,
+            originalPrice: numericOriginal,
+            offerPrice: numericOffer,
 
             stock: numericStock,
 
@@ -303,7 +298,6 @@ exports.createProduct = async (req, res) => {
 
             isFeatured: toBoolean(isFeatured),
 
-            // Offer settings
             isOffer: markedAsOffer,
 
             offerStartAt: markedAsOffer
@@ -333,6 +327,253 @@ exports.createProduct = async (req, res) => {
 
     } catch (error) {
         console.error("Create product error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
+
+// ==========================================
+// EDIT / UPDATE PRODUCT
+// ==========================================
+
+exports.updateProduct = async (req, res) => {
+    try {
+        const product = await Product.findById(req.params.id);
+
+        if (!product) {
+            return res.status(404).json({
+                success: false,
+                message: "Product not found"
+            });
+        }
+
+        const {
+            name,
+            description,
+            category,
+            brand,
+            price,
+            originalPrice,
+            offerPrice,
+            stock,
+            variants,
+            features,
+            specs,
+            isFeatured,
+            isOffer,
+            isActive,
+            offerStartAt,
+            offerEndAt,
+            existingImages
+        } = req.body;
+
+        // Update basic details
+        if (name !== undefined) {
+            if (!name.trim()) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Product name cannot be empty"
+                });
+            }
+
+            product.name = name.trim();
+        }
+
+        if (description !== undefined) {
+            product.description = description;
+        }
+
+        if (category !== undefined) {
+            product.category = category;
+        }
+
+        if (brand !== undefined) {
+            product.brand = brand;
+        }
+
+        // Update price
+        if (price !== undefined) {
+            const numericPrice = Number(price);
+
+            if (
+                !Number.isFinite(numericPrice) ||
+                numericPrice < 0
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid product price"
+                });
+            }
+
+            product.price = numericPrice;
+        }
+
+        if (originalPrice !== undefined) {
+            product.originalPrice = Number(originalPrice || 0);
+        }
+
+        if (offerPrice !== undefined) {
+            product.offerPrice = Number(offerPrice || 0);
+        }
+
+        // Update stock
+        if (stock !== undefined) {
+            const numericStock = Number(stock);
+
+            if (
+                !Number.isFinite(numericStock) ||
+                numericStock < 0
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid stock quantity"
+                });
+            }
+
+            product.stock = numericStock;
+        }
+
+        // Update variants and features
+        if (variants !== undefined) {
+            product.variants = toArray(variants);
+        }
+
+        if (features !== undefined) {
+            product.features = toArray(features);
+        }
+
+        // Update specifications
+        if (specs !== undefined) {
+            try {
+                product.specs = typeof specs === "string"
+                    ? JSON.parse(specs)
+                    : specs;
+            } catch (error) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid specifications format"
+                });
+            }
+        }
+
+        // Update Boolean fields
+        if (isFeatured !== undefined) {
+            product.isFeatured = toBoolean(isFeatured);
+        }
+
+        if (isOffer !== undefined) {
+            product.isOffer = toBoolean(isOffer);
+        }
+
+        if (isActive !== undefined) {
+            product.isActive = toBoolean(isActive);
+        }
+
+        // Update offer dates
+        if (offerStartAt !== undefined) {
+            product.offerStartAt = offerStartAt
+                ? new Date(offerStartAt)
+                : null;
+        }
+
+        if (offerEndAt !== undefined) {
+            product.offerEndAt = offerEndAt
+                ? new Date(offerEndAt)
+                : null;
+        }
+
+        // Validate offer settings
+        if (product.isOffer) {
+            if (
+                product.originalPrice <= 0 ||
+                product.offerPrice <= 0 ||
+                product.offerPrice >= product.originalPrice
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Offer price must be lower than original price"
+                });
+            }
+
+            if (product.stock <= 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Offer stock must be greater than zero"
+                });
+            }
+
+            const startDate = product.offerStartAt;
+            const endDate = product.offerEndAt;
+
+            if (
+                startDate &&
+                Number.isNaN(new Date(startDate).getTime())
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid offer start date"
+                });
+            }
+
+            if (
+                endDate &&
+                Number.isNaN(new Date(endDate).getTime())
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid offer end date"
+                });
+            }
+
+            if (
+                startDate &&
+                endDate &&
+                new Date(endDate) <= new Date(startDate)
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Offer end date must be after start date"
+                });
+            }
+
+            // Keep product price equal to discounted price
+            product.price = product.offerPrice;
+
+        } else {
+            product.offerStartAt = null;
+            product.offerEndAt = null;
+        }
+
+        // Keep selected existing images
+        if (existingImages !== undefined) {
+            product.images = toArray(existingImages);
+        }
+
+        // Add newly uploaded images
+        if (Array.isArray(req.files) && req.files.length > 0) {
+            const newImages = req.files.map(
+                file => `/uploads/${file.filename}`
+            );
+
+            product.images = [
+                ...(product.images || []),
+                ...newImages
+            ];
+        }
+
+        await product.save();
+
+        return res.status(200).json({
+            success: true,
+            message: "Product updated successfully",
+            product
+        });
+
+    } catch (error) {
+        console.error("Update product error:", error);
 
         return res.status(500).json({
             success: false,

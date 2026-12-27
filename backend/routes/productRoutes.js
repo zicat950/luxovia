@@ -1,20 +1,24 @@
 const express = require("express");
 const router = express.Router();
 
+// MIDDLEWARE
 const upload = require("../middleware/upload");
 const adminAuth = require("../middleware/adminAuth");
 
+// CONTROLLERS
 const {
     getProducts,
     getOffers,
     getProductBySlug,
     createProduct,
+    updateProduct,
     updateOfferStatus
 } = require("../controllers/productController");
 
-// ==================================
+
+// ==========================================
 // PUBLIC ROUTES
-// ==================================
+// ==========================================
 
 // GET ALL ACTIVE PRODUCTS
 router.get("/", getProducts);
@@ -22,13 +26,13 @@ router.get("/", getProducts);
 // GET ONLY ACTIVE OFFERS
 router.get("/offers", getOffers);
 
-// GET SINGLE PRODUCT
+// GET SINGLE PRODUCT BY SLUG
 router.get("/:slug", getProductBySlug);
 
 
-// ==================================
+// ==========================================
 // ADMIN PROTECTED ROUTES
-// ==================================
+// ==========================================
 
 // ACTIVATE / DEACTIVATE OFFER
 router.patch(
@@ -44,5 +48,14 @@ router.post(
     upload.array("images", 10),
     createProduct
 );
+
+// EDIT / UPDATE PRODUCT
+router.put(
+    "/:id",
+    adminAuth,
+    upload.array("images", 10),
+    updateProduct
+);
+
 
 module.exports = router;
