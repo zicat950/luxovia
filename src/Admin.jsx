@@ -6,8 +6,6 @@ const API = "https://luxovia.onrender.com";
 
 console.log("LUXOVIA API URL:", API);
 
-console.log("LUXOVIA API URL:", API);
-
 // Read as text first so HTML error pages produce a useful message,
 // instead of the confusing "Unexpected token '<'" JSON error.
 async function readApiResponse(response) {
@@ -126,9 +124,34 @@ export default function Admin() {
   const [form, setForm] = useState(initialForm);
   const [images, setImages] = useState([]);
   const [previews, setPreviews] = useState([]);
+  const [editingProductId, setEditingProductId] = useState("");
+  const [existingImages, setExistingImages] = useState([]);
   const [offerForm, setOfferForm] = useState({ name: "", description: "", category: "home-cleaning", brand: "", originalPrice: "", offerPrice: "", stock: "", startAt: "", endAt: "" });
   const [offerImages, setOfferImages] = useState([]);
   const [offerPreviews, setOfferPreviews] = useState([]);
+  // Order management state
+  const [orders, setOrders] = useState([]);
+  const [pendingBankTransfers, setPendingBankTransfers] = useState([]);
+  const [verifyingBankOrderId, setVerifyingBankOrderId] = useState("");
+  const [orderStats, setOrderStats] = useState(null);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [orderSearch, setOrderSearch] = useState("");
+  const [orderFilter, setOrderFilter] = useState("all");
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [updatingOrderId, setUpdatingOrderId] = useState("");
+
+  const ORDER_STATUSES = ["placed", "confirmed", "processing", "shipped", "out_for_delivery", "delivered", "cancelled"];
+  const PAYMENT_STATUSES = ["pending", "paid", "failed", "refunded"];
+
+  const formatMoney = (amount, currency = "INR") => {
+    try {
+      return new Intl.NumberFormat("en-IN", { style: "currency", currency: String(currency || "INR").toUpperCase(), maximumFractionDigits: 2 }).format(Number(amount || 0));
+    } catch {
+      return `${currency || "INR"} ${Number(amount || 0).toLocaleString("en-IN")}`;
+    }
+  };
+
+  const prettyStatus = (value = "") => String(value).replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
   const loadProducts = useCallback(async () => {
     if (!API) {
@@ -162,6 +185,82 @@ export default function Admin() {
       setLoading(false);
     }
   }, []);
+
+  const loadOrders = useCallback(async () => {
+    if (!token) return;
+    setOrdersLoading(true);
+    try {
+      const headers = { Accept: "application/json", Authorization: `Bearer ${token}` };
+      const [ordersResponse, statsResponse, bankResponse] = await Promise.all([
+        fetch(`${API}/api/orders/admin/all`, { headers }),
+        fetch(`${API}/api/orders/admin/dashboard`, { headers }),
+        fetch(`${API}/api/orders/admin/bank-transfers/pending`, { headers }),
+      ]);
+      const [ordersData, statsData, bankData] = await Promise.all([
+        readApiResponse(ordersResponse),
+        readApiResponse(statsResponse),
+        readApiResponse(bankResponse),
+      ]);
+      setOrders(Array.isArray(ordersData.orders) ? ordersData.orders : []);
+      setPendingBankTransfers(Array.isArray(bankData.orders) ? bankData.orders : []);
+      setOrderStats(statsData.stats || statsData);
+      setConnectionStatus("connected");
+    } catch (err) {
+      console.error("Load orders error:", err);
+      setError(err.message || "Unable to load orders. Check the admin order API routes.");
+    } finally {
+      setOrdersLoading(false);
+    }
+  }, [token]);
+
+  const changeOrderStatus = async (orderId, orderStatus) => {
+    setUpdatingOrderId(orderId);
+    setError("");
+    setSuccess("");
+    try {
+      const response = await fetch(`${API}/api/orders/admin/status/${orderId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ orderStatus }),
+      });
+      const data = await readApiResponse(response);
+      setSuccess(data.message || "Order status updated successfully.");
+      await loadOrders();
+      if (selectedOrder?._id === orderId) {
+        setSelectedOrder((current) => current ? { ...current, orderStatus } : current);
+      }
+    } catch (err) {
+      setError(err.message || "Unable to update order status.");
+    } finally {
+      setUpdatingOrderId("");
+    }
+  };
+
+  const verifyBankTransfer = async (orderId) => {
+    if (!window.confirm("Have you checked your bank account and confirmed that this payment was received?")) return;
+    setVerifyingBankOrderId(orderId);
+    setError(""); setSuccess("");
+    try {
+      const response = await fetch(`${API}/api/orders/admin/bank-transfers/${orderId}/verify`, {
+        method: "PUT",
+        headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+      });
+      const data = await readApiResponse(response);
+      setSuccess(data.message || "Bank transfer verified.");
+      await loadOrders();
+    } catch (err) {
+      setError(err.message || "Unable to verify bank transfer.");
+    } finally {
+      setVerifyingBankOrderId("");
+    }
+  };
+
+  const filteredOrders = useMemo(() => orders.filter((order) => {
+    const q = orderSearch.trim().toLowerCase();
+    const matchesSearch = !q || [order.orderNumber, order.customer?.name, order.customer?.email, order.customer?.phone].some((v) => String(v || "").toLowerCase().includes(q));
+    const matchesFilter = orderFilter === "all" || order.orderStatus === orderFilter;
+    return matchesSearch && matchesFilter;
+  }), [orders, orderSearch, orderFilter]);
 
   useEffect(() => {
     if (token) loadProducts();
@@ -260,47 +359,69 @@ export default function Admin() {
 
   const handleImageChange = (e) => {
     const selected = Array.from(e.target.files || []);
-
     if (!selected.length) return;
 
-    const validImages = selected.filter((file) =>
-      file.type.startsWith("image/")
-    );
-
+    const validImages = selected.filter((file) => file.type.startsWith("image/"));
     if (validImages.length !== selected.length) {
       setError("Please select image files only.");
       return;
     }
 
-    if (images.length + validImages.length > 10) {
-      setError("You can upload a maximum of 10 images.");
+    if (existingImages.length + images.length + validImages.length > 10) {
+      setError("You can upload a maximum of 10 images in total.");
       return;
     }
 
-    const nextImages = [...images, ...validImages];
-    const nextPreviews = [
-      ...previews,
-      ...validImages.map((file) => URL.createObjectURL(file)),
-    ];
-
-    setImages(nextImages);
-    setPreviews(nextPreviews);
+    setImages((prev) => [...prev, ...validImages]);
+    setPreviews((prev) => [...prev, ...validImages.map((file) => URL.createObjectURL(file))]);
     setError("");
-
     e.target.value = "";
   };
 
   const removeImage = (index) => {
-    URL.revokeObjectURL(previews[index]);
-
-    setImages((prev) => prev.filter((_, i) => i !== index));
+    if (index < existingImages.length) {
+      setExistingImages((prev) => prev.filter((_, i) => i !== index));
+    } else {
+      const newImageIndex = index - existingImages.length;
+      const previewUrl = previews[index];
+      if (previewUrl?.startsWith("blob:")) URL.revokeObjectURL(previewUrl);
+      setImages((prev) => prev.filter((_, i) => i !== newImageIndex));
+    }
     setPreviews((prev) => prev.filter((_, i) => i !== index));
   };
 
   const resetForm = () => {
+    previews.forEach((url) => { if (url.startsWith("blob:")) URL.revokeObjectURL(url); });
     setForm(initialForm);
     setImages([]);
     setPreviews([]);
+    setExistingImages([]);
+    setEditingProductId("");
+  };
+
+  const handleEditProduct = (product) => {
+    const productImages = Array.isArray(product.images) ? product.images : [];
+    setEditingProductId(product._id);
+    setExistingImages(productImages);
+    setImages([]);
+    setPreviews(productImages.map((image) => getImageUrl(image)));
+    setForm({
+      name: product.name || "",
+      description: product.description || "",
+      category: product.category || "home-cleaning",
+      brand: product.brand || "",
+      price: String(product.price ?? ""),
+      originalPrice: String(product.originalPrice ?? ""),
+      offerPrice: String(product.offerPrice ?? ""),
+      stock: String(product.stock ?? ""),
+      variants: Array.isArray(product.variants) ? product.variants.join(", ") : "",
+      features: Array.isArray(product.features) ? product.features.join("\n") : "",
+      isFeatured: Boolean(product.isFeatured),
+    });
+    setError("");
+    setSuccess("");
+    setActivePage("edit");
+    setSidebarOpen(false);
   };
 
   const handleSubmit = async (e) => {
@@ -369,20 +490,24 @@ export default function Admin() {
         .filter(Boolean)
         .forEach((feature) => formData.append("features", feature));
 
-      images.forEach((image) => {
-        formData.append("images", image);
-      });
+      images.forEach((image) => formData.append("images", image));
+      if (editingProductId) {
+        formData.append("existingImages", JSON.stringify(existingImages));
+      }
 
-      const response = await fetch(`${API}/api/products`, {
-        method: "POST",
-        headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
-        body: formData,
-      });
+      const response = await fetch(
+        editingProductId ? `${API}/api/products/${editingProductId}` : `${API}/api/products`,
+        {
+          method: editingProductId ? "PUT" : "POST",
+          headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+          body: formData,
+        }
+      );
 
       const data = await readApiResponse(response);
 
       setConnectionStatus("connected");
-      setSuccess(data.message || "Product successfully added to MongoDB!");
+      setSuccess(data.message || (editingProductId ? "Product updated successfully!" : "Product successfully added to MongoDB!"));
 
       resetForm();
 
@@ -391,7 +516,7 @@ export default function Admin() {
       setActivePage("products");
 
     } catch (err) {
-      console.error("Create product error:", err);
+      console.error(editingProductId ? "Update product error:" : "Create product error:", err);
       if (err instanceof TypeError) setConnectionStatus("disconnected");
       setError(
         err instanceof TypeError
@@ -461,6 +586,7 @@ export default function Admin() {
   };
 
   const showAddProduct = () => {
+    resetForm();
     setActivePage("add");
     setError("");
     setSuccess("");
@@ -504,6 +630,7 @@ export default function Admin() {
 
   return (
     <div className="lx-admin">
+      <style>{orderManagementStyles}</style>
 
       {sidebarOpen && (
         <button
@@ -550,6 +677,15 @@ export default function Admin() {
             <Icon name="products" />
             <span>All Products</span>
             <small>{products.length}</small>
+          </button>
+
+          <button
+            className={activePage === "orders" ? "active" : ""}
+            onClick={() => { setActivePage("orders"); setError(""); setSuccess(""); setSidebarOpen(false); loadOrders(); }}
+          >
+            <Icon name="box" />
+            <span>Orders</span>
+            <small>{orders.length}</small>
           </button>
 
           <button
@@ -616,6 +752,10 @@ export default function Admin() {
                   ? "Products"
                   : activePage === "offers"
                   ? "Offers Management"
+                  : activePage === "orders"
+                  ? "Order Management"
+                  : activePage === "edit"
+                  ? "Edit Product"
                   : "Add New Product"}
               </h1>
             </div>
@@ -738,6 +878,7 @@ export default function Admin() {
                 products={products.slice(0, 5)}
                 loading={loading}
                 categoryLabel={categoryLabel}
+                onEdit={handleEditProduct}
               />
 
             </>
@@ -801,11 +942,92 @@ export default function Admin() {
                 products={filteredProducts}
                 loading={loading}
                 categoryLabel={categoryLabel}
+                onEdit={handleEditProduct}
               />
 
             </>
           )}
 
+
+          {/* ORDER MANAGEMENT */}
+          {activePage === "orders" && (
+            <section className="lx-orders-page">
+              <div className="lx-admin-page-intro">
+                <div><h2>Order Management</h2><p>View customer orders, payment details and update delivery progress.</p></div>
+                <button type="button" onClick={loadOrders}><Icon name="refresh" size={17} /> Refresh Orders</button>
+              </div>
+
+              <div className="lx-admin-stats lx-order-stats">
+                {[
+                  ["Verified Orders", orderStats?.totalOrders ?? orders.length],
+                  ["Paid Orders", orderStats?.paidOrders ?? orders.length],
+                  ["Pending Bank Transfers", orderStats?.pendingBankTransfers ?? pendingBankTransfers.length],
+                  ["Failed / Refunded", `${orderStats?.failedOrders ?? 0} / ${orderStats?.refundedOrders ?? 0}`],
+                ].map(([label, value]) => <div className="lx-admin-stat" key={label}><span>{label}</span><strong>{value}</strong><small>Live order records</small></div>)}
+              </div>
+              <div className="lx-admin-section-heading" style={{marginTop:24}}>
+                <div><h2>Bank Transfer Verification</h2><p>These orders are not visible in the main Orders list until you verify the payment.</p></div>
+              </div>
+              <div className="lx-admin-table-card"><div className="lx-admin-table-wrap">
+                <table className="lx-admin-table lx-orders-table"><thead><tr><th>ORDER</th><th>CUSTOMER</th><th>DATE</th><th>AMOUNT</th><th>PAYMENT METHOD</th><th>ACTION</th></tr></thead>
+                  <tbody>
+                    {ordersLoading ? <tr><td colSpan="6" className="lx-admin-table-empty">Loading payment checks...</td></tr> : pendingBankTransfers.length === 0 ? <tr><td colSpan="6" className="lx-admin-table-empty">No bank transfers waiting for verification.</td></tr> : pendingBankTransfers.map(order => (
+                      <tr key={order._id}>
+                        <td><strong>{order.orderNumber || order._id}</strong></td>
+                        <td><strong>{order.customer?.name || "Guest"}</strong><small style={{display:"block"}}>{order.customer?.email || "—"}</small></td>
+                        <td>{order.createdAt ? new Date(order.createdAt).toLocaleDateString("en-IN") : "—"}</td>
+                        <td><strong>{formatMoney(order.total, order.currency)}</strong></td>
+                        <td>Bank Transfer · Pending</td>
+                        <td><button type="button" className="lx-admin-secondary" disabled={verifyingBankOrderId === order._id} onClick={() => verifyBankTransfer(order._id)}>{verifyingBankOrderId === order._id ? "Verifying..." : "Verify Payment"}</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div><div className="lx-admin-table-footer">{pendingBankTransfers.length} bank transfer(s) awaiting verification</div></div>
+
+              <div className="lx-admin-section-heading" style={{marginTop:28}}><div><h2>Verified Orders</h2><p>Only successfully verified payments appear in this list.</p></div></div>
+              <div className="lx-admin-filter-bar">
+                <div className="lx-admin-search"><Icon name="search" size={18} /><input value={orderSearch} onChange={e => setOrderSearch(e.target.value)} placeholder="Search order number, customer, email or phone..." /></div>
+                <select value={orderFilter} onChange={e => setOrderFilter(e.target.value)}>
+                  <option value="all">All Verified Orders</option>
+                  <optgroup label="Delivery status">{ORDER_STATUSES.map(s => <option key={s} value={s}>{prettyStatus(s)}</option>)}</optgroup>
+                </select>
+              </div>
+              <div className="lx-admin-table-card"><div className="lx-admin-table-wrap">
+                <table className="lx-admin-table lx-orders-table"><thead><tr><th>ORDER</th><th>CUSTOMER</th><th>DATE</th><th>TOTAL</th><th>PAYMENT</th><th>DELIVERY STATUS</th><th>DETAILS</th></tr></thead>
+                  <tbody>
+                    {ordersLoading ? <tr><td colSpan="7" className="lx-admin-table-empty">Loading orders...</td></tr> : filteredOrders.length === 0 ? <tr><td colSpan="7" className="lx-admin-table-empty">No orders found.</td></tr> : filteredOrders.map(order => (
+                      <tr key={order._id}>
+                        <td><strong>{order.orderNumber || order._id}</strong></td>
+                        <td><strong>{order.customer?.name || "Guest"}</strong><small style={{display:"block"}}>{order.customer?.email || "—"}</small></td>
+                        <td>{order.createdAt ? new Date(order.createdAt).toLocaleDateString("en-IN") : "—"}</td>
+                        <td><strong>{formatMoney(order.total, order.currency)}</strong></td>
+                        <td><span className={`lx-admin-badge ${order.paymentStatus === "paid" ? "available" : "unavailable"}`}>{prettyStatus(order.paymentStatus)}</span></td>
+                        <td><select aria-label={`Delivery status for ${order.orderNumber}`} value={order.orderStatus || "placed"} disabled={updatingOrderId === order._id} onChange={e => changeOrderStatus(order._id, e.target.value)}>{ORDER_STATUSES.map(s => <option key={s} value={s}>{prettyStatus(s)}</option>)}</select></td>
+                        <td><button type="button" className="lx-admin-secondary" onClick={() => setSelectedOrder(order)}>View</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div><div className="lx-admin-table-footer">Showing {filteredOrders.length} verified orders</div></div>
+
+              {selectedOrder && <div className="lx-order-modal-backdrop" role="presentation" onClick={() => setSelectedOrder(null)}>
+                <div className="lx-order-modal" role="dialog" aria-modal="true" aria-label="Order details" onClick={e => e.stopPropagation()}>
+                  <div className="lx-order-modal-head"><div><span>ORDER DETAILS</span><h2>{selectedOrder.orderNumber || "Order"}</h2></div><button type="button" onClick={() => setSelectedOrder(null)} aria-label="Close">×</button></div>
+                  <div className="lx-order-detail-grid">
+                    <div><h3>Customer</h3><p><b>{selectedOrder.customer?.name || "—"}</b><br/>{selectedOrder.customer?.email || "—"}<br/>{selectedOrder.customer?.phone || "—"}</p><p>{[selectedOrder.customer?.address, selectedOrder.customer?.city, selectedOrder.customer?.state, selectedOrder.customer?.postal, selectedOrder.customer?.country].filter(Boolean).join(", ") || "No delivery address"}</p></div>
+                    <div><h3>Payment & Delivery</h3><p>Method: <b>{selectedOrder.paymentMethod || "—"}</b><br/>Payment: <b>{prettyStatus(selectedOrder.paymentStatus)}</b><br/>Delivery: <b>{prettyStatus(selectedOrder.orderStatus)}</b><br/>Date: {selectedOrder.createdAt ? new Date(selectedOrder.createdAt).toLocaleString("en-IN") : "—"}</p></div>
+                  </div>
+                  <h3>Items</h3><div className="lx-order-items">{(selectedOrder.items || []).map((item, index) => <div className="lx-order-item" key={`${item.productId || item.name}-${index}`}>
+                    {item.image ? <img src={getImageUrl(item.image)} alt={item.name} /> : <div className="lx-order-no-image">No image</div>}
+                    <div><b>{item.name}</b><small>{item.variant || ""} · Qty {item.quantity}</small></div><strong>{formatMoney(Number(item.price || 0) * Number(item.quantity || 0), selectedOrder.currency)}</strong>
+                  </div>)}</div>
+                  <div className="lx-order-totals">{[["Subtotal", selectedOrder.subtotal], ["Shipping", selectedOrder.shipping], ["Tax", selectedOrder.tax], ["Discount", selectedOrder.discount]].map(([label, value]) => <div key={label}><span>{label}</span><span>{formatMoney(value, selectedOrder.currency)}</span></div>)}<div className="lx-order-grand-total"><b>Total</b><b>{formatMoney(selectedOrder.total, selectedOrder.currency)}</b></div></div>
+                  <div className="lx-order-modal-actions"><label>Update delivery status<select value={selectedOrder.orderStatus || "placed"} disabled={updatingOrderId === selectedOrder._id} onChange={e => changeOrderStatus(selectedOrder._id, e.target.value)}>{ORDER_STATUSES.map(s => <option key={s} value={s}>{prettyStatus(s)}</option>)}</select></label><button type="button" className="lx-admin-secondary" onClick={() => setSelectedOrder(null)}>Close</button></div>
+                </div>
+              </div>}
+            </section>
+          )}
 
           {/* OFFERS MANAGEMENT */}
           {activePage === "offers" && (
@@ -844,14 +1066,14 @@ export default function Admin() {
 
           {/* ADD PRODUCT */}
 
-          {activePage === "add" && (
+          {(activePage === "add" || activePage === "edit") && (
             <>
 
               <div className="lx-admin-page-intro">
                 <div>
-                  <h2>Create New Product</h2>
+                  <h2>{editingProductId ? "Edit Product" : "Create New Product"}</h2>
                   <p>
-                    Add a product to your LUXOVIA online store.
+                    {editingProductId ? "Update the product details in your LUXOVIA store." : "Add a product to your LUXOVIA online store."}
                   </p>
                 </div>
 
@@ -949,7 +1171,7 @@ export default function Admin() {
                             Upload up to 10 product images.
                           </p>
                         </div>
-                        <span>{images.length}/10</span>
+                        <span>{existingImages.length + images.length}/10</span>
                       </div>
 
 
@@ -960,7 +1182,7 @@ export default function Admin() {
                           accept="image/*"
                           multiple
                           onChange={handleImageChange}
-                          disabled={images.length >= 10}
+                          disabled={existingImages.length + images.length >= 10}
                         />
 
                         <div className="lx-admin-upload-icon">
@@ -1211,7 +1433,7 @@ export default function Admin() {
                     className="lx-admin-submit"
                     disabled={saving}
                   >
-                    {saving ? "Saving Product..." : "Publish Product"}
+                    {saving ? "Saving Product..." : editingProductId ? "Update Product" : "Publish Product"}
                     {!saving && <Icon name="arrow" size={17} />}
                   </button>
 
@@ -1232,11 +1454,40 @@ export default function Admin() {
 }
 
 
+/* Order management additions */
+const orderManagementStyles = `
+.lx-orders-page .lx-order-stats { margin-bottom: 22px; }
+.lx-orders-table select, .lx-order-modal select { min-width: 145px; padding: 9px 11px; border: 1px solid #dedee5; border-radius: 9px; background: #fff; color: #252536; }
+.lx-order-modal-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(15,18,30,.58); display: flex; align-items: center; justify-content: center; padding: 22px; overflow-y: auto; }
+.lx-order-modal { width: min(760px, 100%); max-height: 92vh; overflow-y: auto; background: #fff; border-radius: 18px; padding: 25px; box-shadow: 0 25px 80px rgba(0,0,0,.22); color: #252536; }
+.lx-order-modal-head { display:flex; justify-content:space-between; align-items:flex-start; border-bottom:1px solid #eee; padding-bottom:16px; margin-bottom:18px; }
+.lx-order-modal-head span { font-size:11px; letter-spacing:1.5px; color:#8b8798; }
+.lx-order-modal-head h2 { margin:5px 0 0; }
+.lx-order-modal-head button { border:0; background:#f2f2f6; border-radius:50%; width:36px; height:36px; font-size:25px; cursor:pointer; }
+.lx-order-detail-grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-bottom:20px; }
+.lx-order-detail-grid > div { background:#f8f8fb; border-radius:12px; padding:15px; min-width:0; }
+.lx-order-detail-grid h3, .lx-order-modal > h3 { margin:0 0 9px; font-size:14px; }
+.lx-order-detail-grid p { font-size:13px; line-height:1.7; overflow-wrap:anywhere; }
+.lx-order-items { border-top:1px solid #eee; }
+.lx-order-item { display:flex; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid #eee; }
+.lx-order-item img, .lx-order-no-image { width:52px; height:52px; object-fit:cover; border-radius:9px; background:#f2f2f6; }
+.lx-order-no-image { display:grid; place-items:center; font-size:9px; color:#888; }
+.lx-order-item div:nth-child(2) { flex:1; min-width:0; }
+.lx-order-item small { display:block; color:#777; margin-top:4px; }
+.lx-order-item strong { white-space:nowrap; font-size:13px; }
+.lx-order-totals { max-width:330px; margin:16px 0 18px auto; }
+.lx-order-totals div { display:flex; justify-content:space-between; padding:6px 0; font-size:13px; }
+.lx-order-totals .lx-order-grand-total { border-top:1px solid #ddd; margin-top:6px; padding-top:12px; font-size:16px; }
+.lx-order-modal-actions { display:flex; justify-content:space-between; align-items:end; gap:12px; border-top:1px solid #eee; padding-top:16px; }
+.lx-order-modal-actions label { display:grid; gap:7px; font-size:12px; font-weight:600; }
+@media(max-width:600px) { .lx-order-modal-backdrop { padding:8px; } .lx-order-modal { padding:17px; max-height:96vh; } .lx-order-detail-grid { grid-template-columns:1fr; gap:10px; } .lx-order-modal-actions { align-items:stretch; flex-direction:column; } .lx-order-modal-actions select { width:100%; } }
+`;
+
 /* =========================================================
    REUSABLE PRODUCT TABLE
 ========================================================= */
 
-function ProductTable({ products, loading, categoryLabel }) {
+function ProductTable({ products, loading, categoryLabel, onEdit }) {
   return (
     <div className="lx-admin-table-card">
 
@@ -1251,6 +1502,7 @@ function ProductTable({ products, loading, categoryLabel }) {
               <th>PRICE</th>
               <th>STOCK</th>
               <th>STATUS</th>
+              <th>ACTION</th>
             </tr>
           </thead>
 
@@ -1258,13 +1510,13 @@ function ProductTable({ products, loading, categoryLabel }) {
 
             {loading ? (
               <tr>
-                <td colSpan="5" className="lx-admin-table-empty">
+                <td colSpan="6" className="lx-admin-table-empty">
                   Loading products from MongoDB...
                 </td>
               </tr>
             ) : products.length === 0 ? (
               <tr>
-                <td colSpan="5" className="lx-admin-table-empty">
+                <td colSpan="6" className="lx-admin-table-empty">
                   No products found.
                 </td>
               </tr>
@@ -1326,6 +1578,12 @@ function ProductTable({ products, loading, categoryLabel }) {
                       <span className={`lx-admin-badge ${stock > 0 ? "available" : "unavailable"}`}>
                         {stock > 0 ? "In Stock" : "Out of Stock"}
                       </span>
+                    </td>
+
+                    <td>
+                      <button type="button" className="lx-admin-secondary" onClick={() => onEdit?.(product)}>
+                        Edit
+                      </button>
                     </td>
 
                   </tr>

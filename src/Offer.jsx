@@ -75,3 +75,18 @@ export default function OffersPage() {
     </div>
   );
 }
+
+
+// Compact homepage entry point; the full OffersPage remains available at #/offers.
+export function OfferPromo() {
+  const { products } = useProducts();
+  const count = products.filter((product) => isOfferAvailable(product, Date.now())).length;
+  return (
+    <section className="lxo-note" aria-label="Today's exclusive offers">
+      <span>✦</span>
+      <p>{count ? `${count} exclusive ${count === 1 ? "offer" : "offers"} available today.` : "Discover our latest exclusive offers."}</p>
+      <a className="lxo-cta" href="#/offers">Explore offers <span>→</span></a>
+      <span>✦</span>
+    </section>
+  );
+}

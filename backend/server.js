@@ -5,6 +5,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
 const path = require("path");
+
 require("dotenv").config();
 
 const app = express();
@@ -14,17 +15,16 @@ const app = express();
 // ===============================
 
 app.use(cors({
-  origin: true,
-  credentials: true
+    origin: true,
+    credentials: true
 }));
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Serve uploaded product images
 app.use(
-  "/uploads",
-  express.static(path.join(__dirname, "uploads"))
+    "/uploads",
+    express.static(path.join(__dirname, "uploads"))
 );
 
 // ===============================
@@ -36,6 +36,8 @@ const paymentRoutes = require("./routes/paymentRoutes");
 const checkoutRoutes = require("./routes/checkoutRoutes");
 const orderRoutes = require("./routes/orderRoutes");
 const adminRoutes = require("./routes/adminRoutes");
+const customerRoutes = require("./routes/customerRoutes");
+
 // ===============================
 // REGISTER ROUTES
 // ===============================
@@ -45,25 +47,56 @@ app.use("/api/payments", paymentRoutes);
 app.use("/api/checkout", checkoutRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/customers", customerRoutes);
+
 // ===============================
 // HEALTH CHECK
 // ===============================
 
 app.get("/", (req, res) => {
-  res.send("LUXOVIA Backend is running successfully");
+    res.status(200).send(
+        "LUXOVIA Backend is running successfully"
+    );
 });
 
 // ===============================
-// ERROR HANDLING
+// API HEALTH CHECK
+// ===============================
+
+app.get("/api/health", (req, res) => {
+    res.status(200).json({
+        success: true,
+        message: "LUXOVIA API is working",
+        database:
+            mongoose.connection.readyState === 1
+                ? "connected"
+                : "disconnected"
+    });
+});
+
+// ===============================
+// 404 HANDLER
+// ===============================
+
+app.use((req, res) => {
+    res.status(404).json({
+        success: false,
+        message: `Route not found: ${req.method} ${req.originalUrl}`
+    });
+});
+
+// ===============================
+// GLOBAL ERROR HANDLING
 // ===============================
 
 app.use((err, req, res, next) => {
-  console.error("Server Error:", err);
+    console.error("Server Error:", err);
 
-  res.status(err.status || 500).json({
-    success: false,
-    message: err.message || "Something went wrong on the server"
-  });
+    res.status(err.status || 500).json({
+        success: false,
+        message:
+            err.message || "Something went wrong on the server"
+    });
 });
 
 // ===============================
@@ -72,16 +105,23 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 5000;
 
+if (!process.env.MONGODB_URI) {
+    console.error("MONGODB_URI is missing in .env file");
+    process.exit(1);
+}
+
 mongoose.connect(process.env.MONGODB_URI, {
-  serverSelectionTimeoutMS: 15000
+    serverSelectionTimeoutMS: 15000
 })
 .then(() => {
-  console.log("MongoDB Connected Successfully");
+    console.log("MongoDB Connected Successfully");
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`LUXOVIA server running on port ${PORT}`);
-  });
+    app.listen(PORT, "0.0.0.0", () => {
+        console.log(
+            `LUXOVIA server running on port ${PORT}`
+        );
+    });
 })
 .catch((error) => {
-  console.error("MongoDB Connection Error:", error);
+    console.error("MongoDB Connection Error:", error);
 });

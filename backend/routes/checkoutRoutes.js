@@ -6,10 +6,20 @@ const {
     capturePayPalOrder
 } = require("../controllers/orderController");
 
-// Create checkout session
-router.post("/session", createCheckoutSession);
+const optionalCustomerAuth = require("../middleware/optionalCustomerAuth");
 
-// Capture PayPal payment
-router.get("/capture", capturePayPalOrder);
+// Create checkout session
+// Allows both logged-in customers and guest checkout
+router.post(
+    "/session",
+    optionalCustomerAuth,
+    createCheckoutSession
+);
+
+// PayPal payment capture
+router.get(
+    "/capture",
+    capturePayPalOrder
+);
 
 module.exports = router;

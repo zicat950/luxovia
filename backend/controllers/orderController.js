@@ -1,5 +1,6 @@
 const Order = require("../models/order");
 const Product = require("../models/product");
+const Customer = require("../models/customer");
 const STATIC_PRODUCTS = require("../config/staticCatalogue");
 
 const PAYPAL_BASE =
@@ -7,7 +8,10 @@ const PAYPAL_BASE =
         ? "https://api-m.paypal.com"
         : "https://api-m.sandbox.paypal.com";
 
+<<<<<<< Updated upstream
 // PayPal-supported currencies
+=======
+>>>>>>> Stashed changes
 const PAYPAL_CURRENCIES = new Set([
     "USD", "EUR", "GBP", "CAD", "AUD", "JPY",
     "CHF", "SGD", "HKD", "NZD", "SEK", "DKK",
@@ -22,7 +26,10 @@ const roundMoney = (amount, currency) => {
     return Number(Number(amount).toFixed(digits));
 };
 
-// Exchange-rate cache
+// ========================================
+// EXCHANGE RATE CACHE
+// ========================================
+
 let exchangeCache = {
     rates: null,
     updatedAt: 0
@@ -60,7 +67,10 @@ async function getExchangeRates() {
     return data.rates;
 }
 
-// PayPal access token
+// ========================================
+// PAYPAL ACCESS TOKEN
+// ========================================
+
 async function getPayPalAccessToken() {
     const clientId = process.env.PAYPAL_CLIENT_ID;
     const clientSecret = process.env.PAYPAL_CLIENT_SECRET;
@@ -91,16 +101,16 @@ async function getPayPalAccessToken() {
 
     if (!response.ok || !data.access_token) {
         console.error("PayPal authentication failed:", data);
-
-        throw new Error(
-            "Unable to authenticate with PayPal."
-        );
+        throw new Error("Unable to authenticate with PayPal.");
     }
 
     return data.access_token;
 }
 
-// Shipping prices are maintained in INR.
+// ========================================
+// SHIPPING CALCULATION
+// ========================================
+
 function calculateShipping(country, shippingMethod, subtotal) {
     const zones = [
         {
@@ -158,16 +168,17 @@ function calculateShipping(country, shippingMethod, subtotal) {
     return zone[shippingMethod];
 }
 
-// Reprice products using the backend catalogue.
+// ========================================
+// BUILD ORDER ITEMS
+// ========================================
+
 async function buildOrderItems(items) {
     if (!Array.isArray(items) || items.length === 0) {
         throw new Error("Your cart is empty.");
     }
 
     if (items.length > 50) {
-        throw new Error(
-            "Too many different products in one order."
-        );
+        throw new Error("Too many different products in one order.");
     }
 
     const orderItems = [];
@@ -219,9 +230,7 @@ async function buildOrderItems(items) {
         });
 
         if (!product) {
-            throw new Error(
-                "One of your products is unavailable."
-            );
+            throw new Error("One of your products is unavailable.");
         }
 
         if (product.stock < quantity) {
@@ -230,34 +239,17 @@ async function buildOrderItems(items) {
             );
         }
 
-        const price =
-            Number(product.offerPrice) > 0
-                ? Number(product.offerPrice)
-                : Number(product.price);
-
-        if (!Number.isFinite(price) || price < 0) {
-            throw new Error(
-                `Invalid price for ${product.name}.`
-            );
-        }
-
-        const selectedVariant = String(item.variant || "");
-
-        if (
-            selectedVariant &&
-            product.variants?.length &&
-            !product.variants.includes(selectedVariant)
-        ) {
-            throw new Error(
-                `Invalid variant for ${product.name}.`
-            );
-        }
+        const price = Number(
+            product.offerPrice > 0
+                ? product.offerPrice
+                : product.price
+        );
 
         orderItems.push({
             productId: product._id,
             name: product.name,
             image: product.images?.[0] || "",
-            variant: selectedVariant,
+            variant: String(item.variant || ""),
             price,
             quantity
         });
@@ -266,12 +258,19 @@ async function buildOrderItems(items) {
     }
 
     return {
-        items: orderItems,
+        orderItems,
         subtotal: roundMoney(subtotal, "INR")
     };
 }
 
+<<<<<<< Updated upstream
 // CREATE CHECKOUT SESSION
+=======
+// ========================================
+// CREATE CHECKOUT
+// ========================================
+
+>>>>>>> Stashed changes
 const createCheckoutSession = async (req, res) => {
     try {
         const {
@@ -297,9 +296,39 @@ const createCheckoutSession = async (req, res) => {
             });
         }
 
-        const country = String(
-            customer.country
-        ).toUpperCase();
+        // ====================================
+        // LINK LOGGED-IN CUSTOMER ACCOUNT
+        // ====================================
+
+        let linkedCustomerId = null;
+
+        if (req.customerId) {
+            const account = await Customer.findById(
+                req.customerId
+            ).select("email");
+
+            if (!account) {
+                return res.status(401).json({
+                    success: false,
+                    message: "Customer account not found. Please log in again."
+                });
+            }
+
+            const checkoutEmail = String(customer.email)
+                .trim()
+                .toLowerCase();
+
+            if (checkoutEmail !== account.email) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Checkout email must match your logged-in customer account."
+                });
+            }
+
+            linkedCustomerId = account._id;
+        }
+
+        const country = String(customer.country).toUpperCase();
 
         if (!/^[A-Z]{2}$/.test(country)) {
             return res.status(400).json({
@@ -308,18 +337,20 @@ const createCheckoutSession = async (req, res) => {
             });
         }
 
+<<<<<<< Updated upstream
         if (
             !["PAYPAL", "BANK_TRANSFER"].includes(paymentMethod)
         ) {
+=======
+        if (!["PAYPAL", "BANK_TRANSFER"].includes(paymentMethod)) {
+>>>>>>> Stashed changes
             return res.status(400).json({
                 success: false,
                 message: "Invalid payment method."
             });
         }
 
-        const currency = String(
-            displayCurrency || ""
-        ).toUpperCase();
+        const currency = String(displayCurrency || "").toUpperCase();
 
         if (
             paymentMethod === "PAYPAL" &&
@@ -327,8 +358,7 @@ const createCheckoutSession = async (req, res) => {
         ) {
             return res.status(400).json({
                 success: false,
-                message:
-                    `PayPal checkout does not support ${currency} in this integration.`
+                message: `PayPal checkout does not support ${currency}.`
             });
         }
 
@@ -348,9 +378,7 @@ const createCheckoutSession = async (req, res) => {
             : null;
 
         const chargeCurrency =
-            paymentMethod === "BANK_TRANSFER"
-                ? "INR"
-                : currency;
+            paymentMethod === "BANK_TRANSFER" ? "INR" : currency;
 
         const rate =
             paymentMethod === "BANK_TRANSFER"
@@ -358,9 +386,7 @@ const createCheckoutSession = async (req, res) => {
                 : Number(rates[currency]);
 
         if (!Number.isFinite(rate) || rate <= 0) {
-            throw new Error(
-                "Exchange rate unavailable for selected currency."
-            );
+            throw new Error("Exchange rate unavailable.");
         }
 
         const shipping = roundMoney(
@@ -390,14 +416,19 @@ const createCheckoutSession = async (req, res) => {
             Date.now().toString() +
             Math.floor(1000 + Math.random() * 9000);
 
+        // ====================================
+        // CREATE ORDER
+        // ====================================
+
         const order = await Order.create({
             orderNumber,
 
+            // NEW: CUSTOMER ACCOUNT ID
+            customerId: linkedCustomerId,
+
             customer: {
                 name: String(customer.name).trim(),
-                email: String(customer.email)
-                    .trim()
-                    .toLowerCase(),
+                email: String(customer.email).trim().toLowerCase(),
                 phone: String(customer.phone).trim(),
                 country,
                 state: String(customer.state || "").trim(),
@@ -407,7 +438,6 @@ const createCheckoutSession = async (req, res) => {
             },
 
             items: orderItems,
-
             subtotal: convertedSubtotal,
             shipping,
             tax,
@@ -420,7 +450,15 @@ const createCheckoutSession = async (req, res) => {
             orderStatus: "placed"
         });
 
+<<<<<<< Updated upstream
         // BANK TRANSFER
+=======
+        // ====================================
+        // BANK TRANSFER
+        // ====================================
+
+        // Remains pending until Admin verifies it.
+>>>>>>> Stashed changes
         if (paymentMethod === "BANK_TRANSFER") {
             return res.status(201).json({
                 success: true,
@@ -433,7 +471,14 @@ const createCheckoutSession = async (req, res) => {
             });
         }
 
+<<<<<<< Updated upstream
         // PAYPAL CHECKOUT
+=======
+        // ====================================
+        // PAYPAL CHECKOUT
+        // ====================================
+
+>>>>>>> Stashed changes
         const accessToken = await getPayPalAccessToken();
 
         const backendUrl =
@@ -443,9 +488,7 @@ const createCheckoutSession = async (req, res) => {
         const frontendUrl = process.env.FRONTEND_URL;
 
         if (!frontendUrl || !cancelUrl) {
-            throw new Error(
-                "Checkout return URLs are not configured."
-            );
+            throw new Error("Checkout return URLs are not configured.");
         }
 
         const paypalResponse = await fetch(
@@ -465,15 +508,12 @@ const createCheckoutSession = async (req, res) => {
                         {
                             reference_id: order._id.toString(),
                             custom_id: order.orderNumber,
-                            description:
-                                `LUXOVIA order ${order.orderNumber}`,
+                            description: `LUXOVIA order ${order.orderNumber}`,
 
                             amount: {
                                 currency_code: chargeCurrency,
                                 value: total.toFixed(
-                                    ZERO_DECIMAL.has(chargeCurrency)
-                                        ? 0
-                                        : 2
+                                    ZERO_DECIMAL.has(chargeCurrency) ? 0 : 2
                                 )
                             }
                         }
@@ -495,14 +535,9 @@ const createCheckoutSession = async (req, res) => {
         const paypalData = await paypalResponse.json();
 
         if (!paypalResponse.ok) {
-            console.error(
-                "PayPal create order error:",
-                paypalData
-            );
-
+            console.error("PayPal create order error:", paypalData);
             throw new Error(
-                paypalData.message ||
-                "Unable to create PayPal checkout."
+                paypalData.message || "Unable to create PayPal checkout."
             );
         }
 
@@ -511,9 +546,7 @@ const createCheckoutSession = async (req, res) => {
         )?.href;
 
         if (!approvalLink) {
-            throw new Error(
-                "PayPal approval link was not returned."
-            );
+            throw new Error("PayPal approval link was not returned.");
         }
 
         order.paypalOrderId = paypalData.id;
@@ -531,23 +564,23 @@ const createCheckoutSession = async (req, res) => {
 
         return res.status(400).json({
             success: false,
-            message:
-                error.message ||
-                "Unable to process checkout."
+            message: error.message || "Unable to process checkout."
         });
     }
 };
 
+<<<<<<< Updated upstream
 // CAPTURE PAYPAL PAYMENT
+=======
+// ========================================
+// CAPTURE AND VERIFY PAYPAL PAYMENT
+// ========================================
+
+>>>>>>> Stashed changes
 const capturePayPalOrder = async (req, res) => {
     try {
-        const orderId = String(
-            req.query.orderId || ""
-        );
-
-        const paypalToken = String(
-            req.query.token || ""
-        );
+        const orderId = String(req.query.orderId || "");
+        const paypalToken = String(req.query.token || "");
 
         if (!orderId || !paypalToken) {
             return res.status(400).send(
@@ -557,13 +590,8 @@ const capturePayPalOrder = async (req, res) => {
 
         const order = await Order.findById(orderId);
 
-        if (
-            !order ||
-            order.paymentMethod !== "PAYPAL"
-        ) {
-            return res.status(404).send(
-                "Order not found."
-            );
+        if (!order || order.paymentMethod !== "PAYPAL") {
+            return res.status(404).send("Order not found.");
         }
 
         if (order.paymentStatus === "paid") {
@@ -595,10 +623,7 @@ const capturePayPalOrder = async (req, res) => {
         const captureData = await response.json();
 
         if (!response.ok) {
-            console.error(
-                "PayPal capture error:",
-                captureData
-            );
+            console.error("PayPal capture error:", captureData);
 
             order.paymentStatus = "failed";
             await order.save();
@@ -609,8 +634,7 @@ const capturePayPalOrder = async (req, res) => {
         }
 
         const capture =
-            captureData.purchase_units?.[0]
-                ?.payments?.captures?.[0];
+            captureData.purchase_units?.[0]?.payments?.captures?.[0];
 
         if (
             captureData.status !== "COMPLETED" ||
@@ -627,6 +651,10 @@ const capturePayPalOrder = async (req, res) => {
         }
 
         order.paymentStatus = "paid";
+
+        // Save PayPal capture reference
+        order.paypalCaptureId = capture.id || "";
+
         await order.save();
 
         return res.redirect(
@@ -634,10 +662,7 @@ const capturePayPalOrder = async (req, res) => {
         );
 
     } catch (error) {
-        console.error(
-            "PayPal capture error:",
-            error
-        );
+        console.error("PayPal capture error:", error);
 
         return res.status(500).send(
             "Unable to verify PayPal payment."
@@ -645,12 +670,80 @@ const capturePayPalOrder = async (req, res) => {
     }
 };
 
+<<<<<<< Updated upstream
 // GET ORDER DETAILS
+=======
+// ========================================
+// CUSTOMER: TRACK ORDER USING ORDER NUMBER
+// ========================================
+
+const trackOrder = async (req, res) => {
+    try {
+        const orderNumber = String(req.body.orderNumber || "")
+            .trim()
+            .toUpperCase();
+
+        const email = String(req.body.email || "")
+            .trim()
+            .toLowerCase();
+
+        if (!orderNumber || !email) {
+            return res.status(400).json({
+                success: false,
+                message: "Please enter your order number and email."
+            });
+        }
+
+        const order = await Order.findOne({
+            orderNumber,
+            "customer.email": email
+        }).select("-__v");
+
+        if (!order) {
+            return res.status(404).json({
+                success: false,
+                message: "No order found. Please check your details."
+            });
+        }
+
+        return res.json({
+            success: true,
+            order: {
+                orderNumber: order.orderNumber,
+                items: order.items.map(item => ({
+                    name: item.name,
+                    image: item.image,
+                    variant: item.variant,
+                    price: item.price,
+                    quantity: item.quantity
+                })),
+                total: order.total,
+                currency: order.currency,
+                paymentMethod: order.paymentMethod,
+                paymentStatus: order.paymentStatus,
+                orderStatus: order.orderStatus,
+                createdAt: order.createdAt
+            }
+        });
+
+    } catch (error) {
+        console.error("Track order error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to track your order."
+        });
+    }
+};
+
+// ========================================
+// GET ORDER DETAILS
+// ========================================
+
+>>>>>>> Stashed changes
 const getOrder = async (req, res) => {
     try {
-        const order = await Order.findById(
-            req.params.id
-        ).select("-__v");
+        const order = await Order.findById(req.params.id).select("-__v");
 
         if (!order) {
             return res.status(404).json({
@@ -661,7 +754,6 @@ const getOrder = async (req, res) => {
 
         return res.json({
             success: true,
-
             order: {
                 _id: order._id,
                 orderNumber: order.orderNumber,
@@ -680,10 +772,7 @@ const getOrder = async (req, res) => {
         });
 
     } catch (error) {
-        console.error(
-            "Get order error:",
-            error
-        );
+        console.error("Get order error:", error);
 
         return res.status(500).json({
             success: false,
@@ -692,7 +781,14 @@ const getOrder = async (req, res) => {
     }
 };
 
+<<<<<<< Updated upstream
 // ADMIN: ONLY VERIFIED / PAID ORDERS
+=======
+// ========================================
+// ADMIN: ONLY PAID ORDERS
+// ========================================
+
+>>>>>>> Stashed changes
 const getAllOrders = async (req, res) => {
     try {
         const orders = await Order.find({
@@ -708,7 +804,11 @@ const getAllOrders = async (req, res) => {
         });
 
     } catch (error) {
+<<<<<<< Updated upstream
         console.error("Admin orders error:", error);
+=======
+        console.error("Admin paid orders error:", error);
+>>>>>>> Stashed changes
 
         return res.status(500).json({
             success: false,
@@ -717,7 +817,14 @@ const getAllOrders = async (req, res) => {
     }
 };
 
+<<<<<<< Updated upstream
 // ADMIN: GET PENDING BANK TRANSFERS
+=======
+// ========================================
+// ADMIN: PENDING BANK TRANSFERS
+// ========================================
+
+>>>>>>> Stashed changes
 const getPendingBankTransfers = async (req, res) => {
     try {
         const orders = await Order.find({
@@ -726,6 +833,7 @@ const getPendingBankTransfers = async (req, res) => {
         })
             .sort({ createdAt: -1 })
             .select("-__v");
+<<<<<<< Updated upstream
 
         return res.json({
             success: true,
@@ -807,6 +915,108 @@ const getDashboardStats = async (req, res) => {
             Order.countDocuments({ paymentStatus: "pending" }),
             Order.countDocuments({ paymentStatus: "failed" }),
             Order.countDocuments({ paymentStatus: "refunded" })
+=======
+
+        return res.json({
+            success: true,
+            count: orders.length,
+            orders
+        });
+
+    } catch (error) {
+        console.error("Pending bank transfers error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to retrieve pending bank transfers."
+        });
+    }
+};
+
+// ========================================
+// ADMIN: VERIFY BANK TRANSFER
+// ========================================
+
+const verifyBankTransfer = async (req, res) => {
+    try {
+        const order = await Order.findOneAndUpdate(
+            {
+                _id: req.params.id,
+                paymentMethod: "BANK_TRANSFER",
+                paymentStatus: "pending"
+            },
+            {
+                $set: {
+                    paymentStatus: "paid",
+                    orderStatus: "confirmed"
+                }
+            },
+            {
+                new: true,
+                runValidators: true
+            }
+        );
+
+        if (!order) {
+            return res.status(404).json({
+                success: false,
+                message:
+                    "Pending bank transfer not found. It may already be verified."
+            });
+        }
+
+        return res.json({
+            success: true,
+            message:
+                "Bank transfer verified. The order is now visible in Orders.",
+            order
+        });
+
+    } catch (error) {
+        console.error("Bank transfer verification error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to verify bank transfer."
+        });
+    }
+};
+
+// ========================================
+// ADMIN DASHBOARD STATISTICS
+// ========================================
+
+const getDashboardStats = async (req, res) => {
+    try {
+        const [
+            paidOrders,
+            pendingBankTransfers,
+            pendingOther,
+            failedOrders,
+            refundedOrders
+        ] = await Promise.all([
+            Order.countDocuments({
+                paymentStatus: "paid"
+            }),
+
+            Order.countDocuments({
+                paymentMethod: "BANK_TRANSFER",
+                paymentStatus: "pending"
+            }),
+
+            Order.countDocuments({
+                paymentStatus: "pending",
+                paymentMethod: { $ne: "BANK_TRANSFER" }
+            }),
+
+            Order.countDocuments({
+                paymentStatus: "failed"
+            }),
+
+            Order.countDocuments({
+                paymentStatus: "refunded"
+            })
+>>>>>>> Stashed changes
         ]);
 
         return res.json({
@@ -814,7 +1024,8 @@ const getDashboardStats = async (req, res) => {
             stats: {
                 totalOrders: paidOrders,
                 paidOrders,
-                pendingOrders,
+                pendingOrders: pendingBankTransfers + pendingOther,
+                pendingBankTransfers,
                 failedOrders,
                 refundedOrders
             }
@@ -830,10 +1041,17 @@ const getDashboardStats = async (req, res) => {
     }
 };
 
+<<<<<<< Updated upstream
 // ADMIN: UPDATE ORDER DELIVERY STATUS
+=======
+// ========================================
+// ADMIN: UPDATE ORDER STATUS
+// ========================================
+
+>>>>>>> Stashed changes
 const updateOrderStatus = async (req, res) => {
     try {
-        const { orderStatus } = req.body;
+        const { status } = req.body;
 
         const allowedStatuses = [
             "placed",
@@ -845,13 +1063,14 @@ const updateOrderStatus = async (req, res) => {
             "cancelled"
         ];
 
-        if (!allowedStatuses.includes(orderStatus)) {
+        if (!allowedStatuses.includes(status)) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid order status."
             });
         }
 
+<<<<<<< Updated upstream
         const order = await Order.findOneAndUpdate(
             {
                 _id: req.params.id,
@@ -863,6 +1082,9 @@ const updateOrderStatus = async (req, res) => {
                 runValidators: true
             }
         );
+=======
+        const order = await Order.findById(req.params.id);
+>>>>>>> Stashed changes
 
         if (!order) {
             return res.status(404).json({
@@ -871,6 +1093,16 @@ const updateOrderStatus = async (req, res) => {
             });
         }
 
+        if (order.paymentStatus !== "paid") {
+            return res.status(400).json({
+                success: false,
+                message: "Only paid orders can be updated."
+            });
+        }
+
+        order.orderStatus = status;
+        await order.save();
+
         return res.json({
             success: true,
             message: "Order status updated successfully.",
@@ -878,10 +1110,14 @@ const updateOrderStatus = async (req, res) => {
         });
 
     } catch (error) {
+<<<<<<< Updated upstream
         console.error(
             "Update order status error:",
             error
         );
+=======
+        console.error("Update order status error:", error);
+>>>>>>> Stashed changes
 
         return res.status(500).json({
             success: false,
@@ -890,10 +1126,18 @@ const updateOrderStatus = async (req, res) => {
     }
 };
 
+<<<<<<< Updated upstream
 // EXPORT ALL FUNCTIONS
+=======
+// ========================================
+// EXPORT CONTROLLER FUNCTIONS
+// ========================================
+
+>>>>>>> Stashed changes
 module.exports = {
     createCheckoutSession,
     capturePayPalOrder,
+    trackOrder,
     getOrder,
     getAllOrders,
     getPendingBankTransfers,

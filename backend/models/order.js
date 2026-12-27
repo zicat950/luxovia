@@ -8,6 +8,15 @@ const orderSchema = new mongoose.Schema(
       unique: true,
     },
 
+    // CUSTOMER ACCOUNT CONNECTION
+    // Optional to preserve guest checkout and existing orders.
+    customerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Customer",
+      default: null,
+      index: true,
+    },
+
     // Customer Details
     customer: {
       name: {

@@ -7,25 +7,25 @@ import Contact from "./Contact.jsx";
 
 import LuxoviaShop, {
   LuxoviaProvider,
+  useProducts,
   useRoute,
   isShopRoute,
   ProductGrid,
 } from "./Product.jsx";
 
 
-import Offer from "./Offer.jsx";
-import OffersPage from "./Offer.jsx";
+import OffersPage, { OfferPromo } from "./Offer.jsx";
 import Admin from "./Admin.jsx";
 
 import "./App.css";
-import { PRODUCTS, CATEGORIES } from "./Product.js";
+import { CATEGORIES } from "./Product.js";
 function HomeShop() {
   const [category, setCategory] = useState("all");
+  const { products, productsLoading, productsError, refreshProducts } = useProducts();
 
-  const list =
-    category === "all"
-      ? PRODUCTS
-      : PRODUCTS.filter((product) => product.category === category);
+  const list = category === "all"
+    ? products
+    : products.filter((product) => product.category === category);
 
   return (
     <section className="lx-root" id="collection" data-lx-shop-section="">
@@ -52,10 +52,12 @@ function HomeShop() {
         </div>
 
         <div className="lx-results">
-          {list.length} {list.length === 1 ? "product" : "products"}
+          {productsLoading ? "Loading products..." : `${list.length} ${list.length === 1 ? "product" : "products"}`}
         </div>
 
-        <ProductGrid products={list} />
+        {productsError && <p role="status">{productsError}</p>}
+        {productsLoading ? <p>Loading the latest collection...</p> : <ProductGrid products={list} />}
+        {productsError && <button type="button" onClick={refreshProducts}>Retry</button>}
       </div>
     </section>
   );
@@ -96,7 +98,7 @@ function AppContent() {
           <>
             <Hero />
             <HomeShop />
-            <Offer />
+            <OfferPromo />
             <div id="about"><About /></div>
             <div id="contact"><Contact /></div>
           </>

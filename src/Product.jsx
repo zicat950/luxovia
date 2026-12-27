@@ -120,18 +120,11 @@ offerEndAt: raw.offerEndAt || null,
 
   };
 }
+// MongoDB is the source of truth once it has products. Do not merge the old
+// demo catalogue into live results: that is what made removed/demo products
+// (such as the old mobile cover) keep appearing beside Admin products.
 function mergeCatalogue(apiProducts = []) {
-  const merged = [...PRODUCTS];
-  for (const item of apiProducts) {
-    const key = String(item.slug || item.name).toLowerCase();
-    const existingIndex = merged.findIndex((local) =>
-      String(local.slug || local.name).toLowerCase() === key ||
-      String(local.name || "").trim().toLowerCase() === String(item.name || "").trim().toLowerCase()
-    );
-    if (existingIndex >= 0) merged[existingIndex] = { ...merged[existingIndex], ...item };
-    else merged.push(item);
-  }
-  return merged;
+  return apiProducts.length ? apiProducts : [...PRODUCTS];
 }
 
 const FX_URL = ENV.VITE_FX_API_URL || `https://open.er-api.com/v6/latest/${BASE_CURRENCY}`;
