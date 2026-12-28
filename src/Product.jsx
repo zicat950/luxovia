@@ -542,10 +542,13 @@ export function ShopProvider({ children }) {
 
   const authenticate = useCallback(async (path, body) => {
     const data = await api(path, { method: "POST", body: JSON.stringify(body) });
-    if (!data.token) throw new Error("Sign-in response did not include a session token.");
+    if (!data.token) throw new Error(data.message || "Sign-in response did not include a session token.");
+    const customer = data.customer || data.user;
+    if (!customer) throw new Error("Customer details were not returned by the server.");
     store.set(K.token, data.token);
-    store.set(K.user, data.user);
-    setUser(data.user);
+    store.set(K.user, customer);
+    setUser(customer);
+    return customer;
   }, []);
   const logout = useCallback(() => {
     store.del(K.token); store.del(K.user); setUser(null); notify("Signed out");
@@ -558,8 +561,10 @@ export function ShopProvider({ children }) {
     products, productsLoading, productsError, refreshProducts,
     cart, lines, count, add, setQty, remove, clear,
     wishlist, toggleWish,
-    user, login: (email, password) => authenticate("/api/auth/login", { email, password }),
-    register: (name, email, password) => authenticate("/api/auth/register", { name, email, password }), logout,
+    user,
+    login: (email, password) => authenticate("/api/customers/login", { email, password }),
+    register: (name, email, password) => authenticate("/api/customers/register", { name, email, password }),
+    logout,
     drawer, openDrawer: () => setDrawer(true), closeDrawer: useCallback(() => setDrawer(false), []),
     quick, openQuick: setQuick, closeQuick: useCallback(() => setQuick(null), []),
     searchOpen, setSearchOpen, notify,
