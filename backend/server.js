@@ -24,9 +24,9 @@ const PORT = process.env.PORT || 5000;
 
 // Frontend URLs
 const allowedOrigins = [
-    process.env.FRONTEND_URL,
-    "http://localhost:5173",
-    "http://127.0.0.1:5173"
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "https://zicat950.github.io"
 ].filter(Boolean);
 
 // CORS
