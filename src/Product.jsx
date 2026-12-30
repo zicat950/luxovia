@@ -57,22 +57,18 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  CATEGORIES, PRODUCTS, COUNTRIES, BASE_CURRENCY, TAX_RULES, RETURN_POLICY,
+  CATEGORIES, COUNTRIES, BASE_CURRENCY, TAX_RULES, RETURN_POLICY,
   getZone, categoryName, discountPercent, fractionDigits,
-} from "./Product.js";
+} from "./product.js";
 import "./Product.css";
 import ProductReviews from "./Reviews.jsx";
-/* ── Config & utilities ───────────────────────────── */
-
+/* ── Config & utilities ──────────────────────────────────────────── */
 const ENV = import.meta.env || {};
+const API = (ENV.VITE_API_URL || "https://luxovia.onrender.com").replace(/\/$/, "");
 
-const API = (
-  ENV.VITE_API_URL || "https://luxovia.onrender.com"
-).replace(/\/$/, "");
 const absoluteImageUrl = (value) => {
   if (!value) return "";
   if (/^(https?:|data:|blob:)/i.test(value)) return value;
-
   return `${API}${value.startsWith("/") ? "" : "/"}${value}`;
 };
 
@@ -113,27 +109,15 @@ function normalizeApiProduct(raw) {
     image: images[0] || "",
     images,
     isFeatured: Boolean(raw.isFeatured),
-    isOffer: raw.isOffer === true,
-offerStartAt: raw.offerStartAt || null,
-offerEndAt: raw.offerEndAt || null,
     isActive: raw.isActive !== false,
-
   };
 }
-// MongoDB is the source of truth once it has products. Do not merge the old
-// demo catalogue into live results: that is what made removed/demo products
-// (such as the old mobile cover) keep appearing beside Admin products.
-function mergeCatalogue(apiProducts = []) {
-  return apiProducts.length ? apiProducts : [...PRODUCTS];
-}
-
 const FX_URL = ENV.VITE_FX_API_URL || `https://open.er-api.com/v6/latest/${BASE_CURRENCY}`;
 const GEO_URL = ENV.VITE_GEO_API_URL || "https://ipapi.co/json/";
 const FX_TTL = 6 * 60 * 60 * 1000; // refresh live rates every 6 hours
 const K = {
   cart: "luxovia_cart", wish: "luxovia_wishlist", locale: "luxovia_locale", fx: "luxovia_fx",
   user: "luxovia_user", token: "luxovia_token", draft: "luxovia_checkout_draft", geoAck: "luxovia_geo_ack",
-  apiProducts: "luxovia_api_products",
 };
 
 const store = {
@@ -382,82 +366,39 @@ export const useProducts = () => {
 };
 
 export function ShopProvider({ children }) {
-  // Keep the original local catalogue and merge in products created by Admin.
-  const [products, setProducts] = useState(() => mergeCatalogue(store.get(K.apiProducts, [])));
-  // Render local and cached products immediately; refresh the API in the background.
-  const [productsLoading, setProductsLoading] = useState(false);
+  const [products, setProducts] = useState([]);
+  const [productsLoading, setProductsLoading] = useState(true);
   const [productsError, setProductsError] = useState(null);
   const [cart, setCart] = useState(() => store.get(K.cart, []));
   const [wishlist, setWishlist] = useState(() => store.get(K.wish, []));
   const findProduct = useCallback((id) => products.find((p) => p.id === String(id)), [products]);
 
   const refreshProducts = useCallback(async () => {
-    // Keep the current catalogue visible while the backend is waking up or offline.
-    let lastError = null;
-
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 8000);
-
-      try {
-        const response = await fetch(`${API}/api/products`, {
-          method: "GET",
-          headers: { Accept: "application/json" },
-          cache: "no-store",
-          signal: controller.signal,
-        });
-
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) {
-          throw new Error(data.message || `Products request failed (${response.status})`);
-        }
-
-        const apiProducts = (Array.isArray(data) ? data : data.products || [])
-          .filter((item) => item && item.isActive !== false)
-          .map(normalizeApiProduct);
-
-        store.set(K.apiProducts, apiProducts);
-        setProducts(mergeCatalogue(apiProducts));
-        setProductsError(null);
-        setProductsLoading(false);
-        return;
-      } catch (error) {
-        lastError = error;
-        if (attempt === 0) {
-          await new Promise((resolve) => window.setTimeout(resolve, 900));
-        }
-      } finally {
-        window.clearTimeout(timeout);
-      }
+    setProductsLoading(true);
+    try {
+      const response = await fetch(`${API}/api/products`);
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.message || `Products request failed (${response.status})`);
+      if (!data || !Array.isArray(data.products)) throw new Error("The products API response is invalid.");
+      setProducts(data.products.map(normalizeApiProduct).filter((p) => p.isActive));
+      setProductsError(null);
+    } catch (error) {
+      setProductsError(error.message || "Unable to load products.");
+      console.error("LUXOVIA catalogue error:", error);
+    } finally {
+      setProductsLoading(false);
     }
-
-    // Do not reset products to the local-only catalogue on a temporary API failure.
-    setProductsError(
-      lastError?.name === "AbortError"
-        ? "The product server is taking too long to respond. Showing saved products."
-        : `${lastError?.message || "Could not connect to the product server."} Showing saved products.`
-    );
-    setProductsLoading(false);
   }, []);
 
   useEffect(() => {
     refreshProducts();
-    // Refresh after returning from Admin, changing tabs, or adding a product in another tab.
     const handleStoreNavigation = () => refreshProducts();
     const handleWindowFocus = () => refreshProducts();
-    const handleVisibility = () => {
-      if (document.visibilityState === "visible") refreshProducts();
-    };
     window.addEventListener("hashchange", handleStoreNavigation);
     window.addEventListener("focus", handleWindowFocus);
-    document.addEventListener("visibilitychange", handleVisibility);
-    // Also pick up new Admin products automatically while the shop is open.
-    const poll = window.setInterval(refreshProducts, 15000);
     return () => {
       window.removeEventListener("hashchange", handleStoreNavigation);
       window.removeEventListener("focus", handleWindowFocus);
-      document.removeEventListener("visibilitychange", handleVisibility);
-      window.clearInterval(poll);
     };
   }, [refreshProducts]);
   const [user, setUser] = useState(() => store.get(K.user, null));
@@ -542,16 +483,26 @@ export function ShopProvider({ children }) {
 
   const authenticate = useCallback(async (path, body) => {
     const data = await api(path, { method: "POST", body: JSON.stringify(body) });
-    if (!data.token) throw new Error(data.message || "Sign-in response did not include a session token.");
-    const customer = data.customer || data.user;
-    if (!customer) throw new Error("Customer details were not returned by the server.");
+    if (!data.token) throw new Error(data.message || "Authentication response did not include a session token.");
+
+    // Customer API responds with { token, customer }; keep compatibility with { user }.
+    const account = data.customer || data.user;
+    if (!account) throw new Error("Authentication succeeded but the customer profile was missing.");
+
     store.set(K.token, data.token);
-    store.set(K.user, customer);
-    setUser(customer);
-    return customer;
+    store.set(K.user, account);
+    setUser(account);
+    return account;
+  }, []);
+  const updateCustomer = useCallback((account) => {
+    const next = account?.customer || account?.user || account;
+    if (!next) return;
+    store.set(K.user, next);
+    setUser(next);
   }, []);
   const logout = useCallback(() => {
     store.del(K.token); store.del(K.user); setUser(null); notify("Signed out");
+    navigate("/account");
   }, [notify]);
 
   const lines = useMemo(() => cart.map((l) => ({ ...l, product: findProduct(l.id) })).filter((l) => l.product), [cart, findProduct]);
@@ -561,9 +512,15 @@ export function ShopProvider({ children }) {
     products, productsLoading, productsError, refreshProducts,
     cart, lines, count, add, setQty, remove, clear,
     wishlist, toggleWish,
-    user,
+    user, updateCustomer,
     login: (email, password) => authenticate("/api/customers/login", { email, password }),
-    register: (name, email, password) => authenticate("/api/customers/register", { name, email, password }),
+    register: async (name, email, password) => api("/api/customers/register", { method: "POST", body: JSON.stringify({ name, email, password }) }),
+    completeAuthentication: (data) => {
+      const account = data?.customer || data?.user;
+      if (!data?.token || !account) throw new Error("Verified account session was incomplete.");
+      store.set(K.token, data.token); store.set(K.user, account); setUser(account);
+      return account;
+    },
     logout,
     drawer, openDrawer: () => setDrawer(true), closeDrawer: useCallback(() => setDrawer(false), []),
     quick, openQuick: setQuick, closeQuick: useCallback(() => setQuick(null), []),
@@ -938,7 +895,7 @@ export function NavActions({ compact = false }) {
   return (
     <div className="lx-actions">
       <button type="button" className="lx-icon-btn" onClick={() => setSearchOpen(true)} aria-label="Search products"><Icon name="search" /></button>
-      {!compact && <a className="lx-icon-btn lx-hide-sm" href="#/account" aria-label="Account"><Icon name="user" /></a>}
+      <a className="lx-icon-btn" href="#/account" aria-label="My account" title="My account"><Icon name="user" /></a>
       <a className="lx-icon-btn" href="#/wishlist" aria-label={`Wishlist, ${wishlist.length} items`}>
         <Icon name="heart" />{wishlist.length > 0 && <span className="lx-count">{wishlist.length}</span>}
       </a>
@@ -1121,18 +1078,11 @@ function ShopListing({ route }) {
     return `/shop${s ? `?${s}` : ""}`;
   };
   const list = useMemo(() => {
-    const l = products.filter((p) =>
-      (cat === "all" || p.category === cat) &&
-      (deals ? p.isOffer === true : p.isOffer !== true)
-    );
+    const l = products.filter((p) => (cat === "all" || p.category === cat) && (!deals || p.compareAt));
     return SORTS[sort].fn ? [...l].sort(SORTS[sort].fn) : l;
   }, [cat, deals, sort, products]);
   const counts = useMemo(() => Object.fromEntries(CATEGORIES.map((c) => [
-    c.id,
-    products.filter((p) =>
-      (c.id === "all" || p.category === c.id) &&
-      (deals ? p.isOffer === true : p.isOffer !== true)
-    ).length,
+    c.id, products.filter((p) => (c.id === "all" || p.category === c.id) && (!deals || p.compareAt)).length,
   ])), [deals, products]);
 
   return (
@@ -1164,12 +1114,9 @@ function ShopListing({ route }) {
           </label>
         </div>
       </div>
-      <p className="lx-results">
-        {`${list.length} ${list.length === 1 ? "product" : "products"}`}
-        {productsLoading ? " · Updating catalogue…" : ""}
-      </p>
-      {productsError && <p className="lx-notice" role="status">{productsError}</p>}
-      <ProductGrid key={`${cat}-${deals}-${sort}`} products={list} />
+      <p className="lx-results">{productsLoading ? "Loading products…" : `${list.length} ${list.length === 1 ? "product" : "products"}`}</p>
+      {productsError && <p className="lx-grid-empty">Could not load products: {productsError}</p>}
+      {!productsLoading && <ProductGrid key={`${cat}-${deals}-${sort}`} products={list} />}
     </section>
   );
 }
@@ -1606,14 +1553,14 @@ export function Cart() {
 /* ==========================================================================
    CHECKOUT
    ========================================================================== */
-function Field({ label, name, value, onChange, error, type = "text", autoComplete, as, children, full, inputMode }) {
+function Field({ label, name, value, onChange, error, type = "text", autoComplete, as, children, full, inputMode, readOnly }) {
   const id = `lx-f-${name}`;
   return (
     <div className={`lx-field ${full ? "lx-field--full" : ""} ${error ? "has-error" : ""}`}>
       <label htmlFor={id}>{label}</label>
       {as === "select"
         ? <select id={id} name={name} value={value} onChange={onChange} autoComplete={autoComplete}>{children}</select>
-        : <input id={id} name={name} type={type} value={value} onChange={onChange} autoComplete={autoComplete} inputMode={inputMode}
+        : <input id={id} name={name} type={type} value={value} onChange={onChange} autoComplete={autoComplete} inputMode={inputMode} readOnly={readOnly}
             aria-invalid={!!error} aria-describedby={error ? `${id}-e` : undefined} />}
       {error && <em id={`${id}-e`}>{error}</em>}
     </div>
@@ -1633,7 +1580,7 @@ const validate = (f) => {
 };
 
 export function Checkout() {
-  const { lines, clear } = useShop();
+  const { lines } = useShop();
   const { country, currency, format, convert } = useCurrency();
   const [form, setForm] = useState(() => ({
     name: "", email: "", phone: "", state: "", city: "", address: "", postal: "",
@@ -1653,70 +1600,17 @@ export function Checkout() {
   // Changing country in the floating selector also updates the delivery destination.
   useEffect(() => { setForm((f) => (f.country === country ? f : { ...f, country })); }, [country]);
 
-  
-const loadPayments = useCallback(async () => {
-    if (!API) {
-        setPay({
-            status: "error",
-            error: "Payment server is not configured."
-        });
-        return;
-    }
-
+  const loadPayments = useCallback(() => {
+    if (!API) { setPay({ status: "unconfigured" }); return; }
     setPay({ status: "loading" });
-    setPayMethod("");
-
-    const query = new URLSearchParams({
-        country: String(form.country || country || "IN").toUpperCase(),
-        currency: String(currency || "INR").toUpperCase()
-    });
-
-    const MAX_ATTEMPTS = 3;
-
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-        try {
-            const config = await api(
-                `/api/payments/config?${query.toString()}`
-            );
-
-            if (!config || !Array.isArray(config.methods)) {
-                throw new Error("Invalid payment server response.");
-            }
-
-            if (config.methods.length === 0) {
-                throw new Error("No payment methods are available.");
-            }
-
-           setPay({
-    status: "ready",
-    config: config
-});
-            setPayMethod(config.methods[0].id);
-            return;
-
-        } catch (error) {
-            console.error(
-                `Payment configuration attempt ${attempt} failed:`,
-                error
-            );
-
-            if (attempt < MAX_ATTEMPTS) {
-                await new Promise(resolve =>
-                    setTimeout(resolve, 1000 * attempt)
-                );
-            } else {
-                setPay({
-                    status: "error",
-                    error: "Unable to connect to the payment server. Please try again."
-                });
-            }
-        }
-    }
-}, [form.country, currency, country]);
-
-useEffect(() => {
-    loadPayments();
-}, [loadPayments]);
+    api(`/api/payments/config?country=${form.country}&currency=${currency}`)
+      .then((config) => {
+        setPay({ status: "ready", config });
+        setPayMethod(config.methods?.[0]?.id || "");
+      })
+      .catch((e) => setPay({ status: "error", error: e.message }));
+  }, [form.country, currency]);
+  useEffect(() => { loadPayments(); }, [loadPayments]);
 
   const onChange = (e) => {
     const { name, value } = e.target;
@@ -1745,21 +1639,8 @@ useEffect(() => {
           successUrl: `${base}#/order/{ORDER_ID}`, cancelUrl: `${base}#/checkout`,
         }),
       });
-      // Bank Transfer orders are created directly by the backend.
-      if (res.paymentMethod === "BANK_TRANSFER" && res.orderId) {
-        clear();
-        store.del(K.draft);
-        navigate(`/order/${encodeURIComponent(res.orderId)}`);
-        return;
-      }
-
-      // PayPal returns its hosted approval URL.
-      if (res.paymentMethod === "PAYPAL" && res.url) {
-        window.location.assign(res.url);
-        return;
-      }
-
-      throw new Error(res.message || "The payment page could not be opened. Please try again.");
+      if (!res.url) throw new Error("The payment page could not be opened. Please try again.");
+      window.location.assign(res.url);
     } catch (err) {
       setSubmitError(err.message);
       setSubmitting(false);
@@ -1839,25 +1720,10 @@ useEffect(() => {
                       </label>
                     ))}
                   </div>
-                  {payMethod === "BANK_TRANSFER" && pay.config.bankDetails && (
-                    <div className="lx-bank-transfer" style={{ marginTop: 20, padding: 20, border: "1px solid #d8d0bd", borderRadius: 12, background: "#faf9f6" }}>
-                      <h3 style={{ margin: "0 0 8px", color: "#25231e" }}>Direct Bank Transfer</h3>
-                      <p style={{ color: "#777", fontSize: 13, lineHeight: 1.6 }}>Transfer the order amount in INR to the bank account below, even if your delivery country is outside India. Your order will remain pending until we verify that the payment has arrived.</p>
-                      <div style={{ borderTop: "1px solid #e5e0d5", marginTop: 14 }}>
-                        {[["Account Holder", pay.config.bankDetails.accountHolder], ["Bank Name", pay.config.bankDetails.bankName], ["Account Number", pay.config.bankDetails.accountNumber], ["IFSC Code", pay.config.bankDetails.ifsc], ["Branch", pay.config.bankDetails.branch]].map(([label, value]) => (
-                          <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 14, padding: "12px 0", borderBottom: "1px solid #e5e0d5" }}>
-                            <span style={{ color: "#777", fontSize: 13 }}>{label}</span>
-                            <strong style={{ color: "#25231e", fontSize: 13, textAlign: "right", overflowWrap: "anywhere" }}>{value}</strong>
-                          </div>
-                        ))}
-                      </div>
-                      <p style={{ margin: "14px 0 0", padding: 12, background: "#f0eadc", borderRadius: 8, color: "#665536", fontSize: 12 }}>After placing your order, complete the transfer. We will confirm your payment after checking our bank account.</p>
-                    </div>
+                  {charge && charge !== currency && (
+                    <p className="lx-note">You’ll be charged in {charge}. Amounts shown in {currency} are converted at today’s rate and may differ slightly from your statement.</p>
                   )}
-                  {payMethod === "PAYPAL" && (
-                    <p className="lx-note"><Icon name="lock" size={14} /> You’ll complete payment on PayPal’s secure page. We never see your card details.</p>
-                  )}
-                  {payMethod === "BANK_TRANSFER" && <p className="lx-note">Your bank transfer will be manually verified before payment is confirmed.</p>}
+                  <p className="lx-note"><Icon name="lock" size={14} /> You’ll complete payment on {pay.config.provider || "our payment partner"}’s secure page. We never see your card details.</p>
                 </>
               ) : <div className="lx-notice">Online payment isn’t available for {COUNTRIES.find((c) => c.code === form.country)?.name} yet. Please choose another delivery country or contact us.</div>
             )}
@@ -1893,101 +1759,172 @@ useEffect(() => {
 function OrderConfirmation({ id }) {
   const { clear, products } = useShop();
   const [state, setState] = useState({ status: "loading" });
-  const load = useCallback(() => {
-    if (!API) { setState({ status: "error", error: "The order service isn’t connected yet." }); return; }
+  const [bankDetails, setBankDetails] = useState(null);
+  const [bankError, setBankError] = useState("");
+
+  const load = useCallback(async () => {
+    if (!API) {
+      setState({ status: "error", error: "The order service isn’t connected yet." });
+      return;
+    }
+
     setState({ status: "loading" });
-    api(`/api/orders/${encodeURIComponent(id)}`)
-      .then((response) => {
-        // The backend responds with { success, order }. Normalize its schema
-        // to the fields used by this page while supporting older responses.
-        const raw = response?.order || response;
-        const customer = raw.customer || raw.shippingAddress || {};
-        const normalized = {
-          ...raw,
-          number: raw.orderNumber || raw.number || raw._id,
-          shippingAddress: customer,
-          items: (raw.items || []).map((item) => {
-            const qty = Number(item.qty ?? item.quantity ?? 1);
-            const price = Number(item.price ?? 0);
-            return {
-              ...item,
-              id: String(item.id || item.productId || item._id || ""),
-              qty,
-              total: Number(item.total ?? price * qty),
-              image: item.image || "",
-            };
-          }),
-        };
-        setState({ status: "ok", order: normalized });
-        // Bank Transfer orders are placed even while payment is pending.
-        if (normalized.paymentStatus === "paid" || normalized.paymentMethod === "BANK_TRANSFER") {
-          clear();
-          store.del(K.draft);
+    setBankError("");
+
+    try {
+      const response = await api(`/api/orders/${encodeURIComponent(id)}`);
+      // The API may return either { success, order } or the order document itself.
+      const order = response?.order || response?.data?.order || response?.data || response;
+      if (!order || !(order._id || order.id)) {
+        throw new Error("The server returned an invalid order response.");
+      }
+
+      setState({ status: "ok", order });
+      if (String(order.paymentStatus || "").toLowerCase() === "paid") {
+        clear();
+        store.del(K.draft);
+      }
+
+      if (String(order.paymentMethod || "").toUpperCase() === "BANK_TRANSFER") {
+        try {
+          const country = order.customer?.country || "IN";
+          const currency = order.currency || "INR";
+          const config = await api(
+            `/api/payments/config?country=${encodeURIComponent(country)}&currency=${encodeURIComponent(currency)}`
+          );
+          setBankDetails(config.bankDetails || config.data?.bankDetails || null);
+          if (!config.bankDetails && !config.data?.bankDetails) {
+            setBankError("Bank transfer details are not configured on the server.");
+          }
+        } catch (error) {
+          setBankError(error.message || "Unable to load bank transfer details.");
         }
-      })
-      .catch((e) => setState({ status: "error", error: e.message }));
+      }
+    } catch (error) {
+      setState({ status: "error", error: error.message || "Unable to load this order." });
+    }
   }, [id, clear]);
+
   useEffect(() => { load(); }, [load]);
 
-  if (state.status === "loading") return <section className="lx-page lx-narrow"><p className="lx-muted">Confirming your order…</p></section>;
+  if (state.status === "loading") {
+    return <section className="lx-page lx-narrow"><p className="lx-muted">Loading your order…</p></section>;
+  }
+
   if (state.status === "error") {
     return (
       <section className="lx-page lx-narrow">
         <h1>We couldn’t load this order</h1>
-        <p className="lx-muted">{state.error} If you were charged, your confirmation email has the details.</p>
+        <p className="lx-muted">{state.error}</p>
         <button type="button" className="lx-btn" onClick={load}>Try again</button>
       </section>
     );
   }
+
   const o = state.order;
-  const cur = o.currency;
-  const paid = o.paymentStatus === "paid";
-  const bankTransfer = o.paymentMethod === "BANK_TRANSFER";
-  const a = o.shippingAddress || {};
+  const cur = String(o.currency || "INR").toUpperCase();
+  const paid = String(o.paymentStatus || "pending").toLowerCase() === "paid";
+  const method = String(o.paymentMethod || "").toUpperCase();
+  const isBankTransfer = method === "BANK_TRANSFER";
+  const customer = o.customer || o.shippingAddress || {};
+  const orderNumber = o.orderNumber || o.number || o._id || id;
+  const items = Array.isArray(o.items) ? o.items : [];
+
   return (
     <section className="lx-page lx-order">
       <header className="lx-order__head">
-        <span className={`lx-order__mark ${(paid || bankTransfer) ? "" : "is-pending"}`}><Icon name={(paid || bankTransfer) ? "check" : "lock"} size={26} /></span>
-        <h1>{bankTransfer ? "Your order has been placed" : paid ? "Thank you for your order" : "Your payment is being confirmed"}</h1>
-        <p className="lx-muted">Order {o.number}{a.email ? `. Order details: ${a.email}.` : ""}</p>
+        <span className={`lx-order__mark ${paid ? "" : "is-pending"}`}>
+          <Icon name={paid ? "check" : "lock"} size={26} />
+        </span>
+        <h1>{paid ? "Thank you for your order" : "Your order has been placed"}</h1>
+        <p className="lx-muted">
+          Order {orderNumber}
+          {customer.email ? `. A confirmation will be sent to ${customer.email}.` : ""}
+        </p>
+        <p className="lx-muted">
+          Payment status: <strong>{String(o.paymentStatus || "pending").replace(/_/g, " ").toUpperCase()}</strong>
+        </p>
       </header>
+
+      {isBankTransfer && (
+        <div className="lx-panel" style={{ marginBottom: 24 }}>
+          <h2>Direct Bank Transfer</h2>
+          <p>Use the account details below to transfer your payment. Your order will remain pending until LUXOVIA verifies the transfer.</p>
+          {bankDetails ? (
+            <div className="lx-bank-details">
+              <p><strong>Account holder:</strong> {bankDetails.accountHolder || "M/S. LUXOVIA LLP"}</p>
+              <p><strong>Bank:</strong> {bankDetails.bankName || "The South Indian Bank Ltd."}</p>
+              <p><strong>Account number:</strong> {bankDetails.accountNumber || "—"}</p>
+              <p><strong>IFSC:</strong> {bankDetails.ifsc || "—"}</p>
+              <p><strong>Branch:</strong> {bankDetails.branch || "—"}</p>
+              <p><strong>Account type:</strong> {bankDetails.accountType || "Current Account"}</p>
+              {bankDetails.swiftBic && <p><strong>SWIFT/BIC:</strong> {bankDetails.swiftBic}</p>}
+              {bankDetails.micr && <p><strong>MICR:</strong> {bankDetails.micr}</p>}
+            </div>
+          ) : (
+            <p className="lx-muted">{bankError || "Loading bank details…"}</p>
+          )}
+          <p><strong>Amount to transfer:</strong> {formatIn(Number(o.total || 0), cur)}</p>
+          <p className="lx-muted">Please include your order number ({orderNumber}) in the transfer reference. This account is maintained in India; check with your bank about international transfer fees and currency conversion before sending funds from abroad.</p>
+        </div>
+      )}
+
       <div className="lx-split">
         <div className="lx-order__blocks">
           <div className="lx-panel">
             <h2>Items</h2>
             <ul className="lx-mini">
-              {(o.items || []).map((it) => {
-                const p = products.find((item) => item.id === String(it.id));
+              {items.map((item, index) => {
+                const productId = item.productId || item.id || item._id;
+                const product = products.find((p) => p.id === String(productId));
+                const quantity = Math.max(1, Number(item.quantity || item.qty || 1));
+                const unitPrice = Number(item.price || 0);
+                const lineTotal = Number(item.total ?? unitPrice * quantity);
                 return (
-                  <li key={`${it.id}-${it.variant}`}>
-                    <span className="lx-mini__thumb"><ProductImage src={it.image ? absoluteImageUrl(it.image) : p?.image} alt="" name={it.name} /><b>{it.qty}</b></span>
-                    <span className="lx-mini__name">{it.name}<small>{it.variant}</small></span>
-                    <span>{formatIn(it.total, cur)}</span>
+                  <li key={item._id || `${productId || item.name}-${index}`}>
+                    <span className="lx-mini__thumb">
+                      <ProductImage src={item.image || product?.image} alt="" name={item.name || product?.name || "Product"} />
+                      <b>{quantity}</b>
+                    </span>
+                    <span className="lx-mini__name">
+                      {item.name || product?.name || "Product"}
+                      {item.variant && <small>{item.variant}</small>}
+                    </span>
+                    <span>{formatIn(lineTotal, cur)}</span>
                   </li>
                 );
               })}
             </ul>
           </div>
+
           <div className="lx-order__grid">
             <div className="lx-panel">
               <h2>Payment</h2>
-              <p>{bankTransfer ? "Direct Bank Transfer — payment verification pending" : paid ? "Paid" : o.paymentStatus === "failed" ? "Payment failed" : "Pending"}{o.paymentMethod && !bankTransfer ? `, ${o.paymentMethod}` : ""}</p>
+              <p>{paid ? "Paid" : String(o.paymentStatus || "pending").toLowerCase() === "failed" ? "Payment failed" : "Awaiting payment"}{method ? ` · ${method.replace(/_/g, " ")}` : ""}</p>
             </div>
             <div className="lx-panel">
               <h2>Delivery</h2>
-              <address>{a.name}<br />{a.address}<br />{a.city}{a.state ? `, ${a.state}` : ""} {a.postal}<br />{COUNTRIES.find((c) => c.code === a.country)?.name || a.country}</address>
-              {o.estimatedDelivery && <p className="lx-muted">Estimated delivery {new Date(o.estimatedDelivery.from).toLocaleDateString()} – {new Date(o.estimatedDelivery.to).toLocaleDateString()}</p>}
+              <address>
+                {customer.name}<br />
+                {customer.address}<br />
+                {[customer.city, customer.state, customer.postal].filter(Boolean).join(", ")}<br />
+                {COUNTRIES.find((c) => c.code === customer.country)?.name || customer.country}
+              </address>
+              {o.estimatedDelivery?.from && o.estimatedDelivery?.to && (
+                <p className="lx-muted">Estimated delivery {new Date(o.estimatedDelivery.from).toLocaleDateString()} – {new Date(o.estimatedDelivery.to).toLocaleDateString()}</p>
+              )}
             </div>
           </div>
         </div>
+
         <aside className="lx-panel">
           <h2>Order summary</h2>
           <dl className="lx-sum">
-            <div><dt>Subtotal</dt><dd>{formatIn(o.subtotal, cur)}</dd></div>
-            {o.discount > 0 && <div className="lx-sum__save"><dt>Discount</dt><dd>−{formatIn(o.discount, cur)}</dd></div>}
-            <div><dt>Shipping</dt><dd>{o.shipping ? formatIn(o.shipping, cur) : "Free"}</dd></div>
-            <div><dt>Taxes & duties</dt><dd>{formatIn(o.tax || 0, cur)}</dd></div>
-            <div className="lx-sum__total"><dt>Total paid</dt><dd>{formatIn(o.total, cur)}</dd></div>
+            <div><dt>Subtotal</dt><dd>{formatIn(Number(o.subtotal || 0), cur)}</dd></div>
+            {Number(o.discount || 0) > 0 && <div className="lx-sum__save"><dt>Discount</dt><dd>−{formatIn(Number(o.discount), cur)}</dd></div>}
+            <div><dt>Shipping</dt><dd>{Number(o.shipping || 0) ? formatIn(Number(o.shipping), cur) : "Free"}</dd></div>
+            <div><dt>Taxes & duties</dt><dd>{formatIn(Number(o.tax || 0), cur)}</dd></div>
+            <div className="lx-sum__total"><dt>Total</dt><dd>{formatIn(Number(o.total || 0), cur)}</dd></div>
           </dl>
           <button type="button" className="lx-btn lx-btn--block" onClick={() => navigate("/shop")}>Continue shopping</button>
         </aside>
@@ -1996,54 +1933,317 @@ function OrderConfirmation({ id }) {
   );
 }
 
+
+/* ========================================================================
+   CUSTOMER ORDER TRACKING — authenticated customer-only order details
+   ======================================================================== */
+const DELIVERY_STEPS = [
+  { key: "placed", label: "Order Placed", detail: "We received your order." },
+  { key: "confirmed", label: "Order Confirmed", detail: "Your order has been confirmed." },
+  { key: "processing", label: "Processing", detail: "Your items are being prepared." },
+  { key: "shipped", label: "Shipped", detail: "Your parcel is with the courier." },
+  { key: "out_for_delivery", label: "Out for Delivery", detail: "Your parcel is on its way to you." },
+  { key: "delivered", label: "Delivered", detail: "Your order has been delivered." },
+];
+const cleanStatus = (value) => String(value || "placed").toLowerCase().replace(/[ -]+/g, "_");
+function displayDate(value, includeTime = false) {
+  if (!value) return "Not available";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Not available";
+  return date.toLocaleString(undefined, includeTime
+    ? { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }
+    : { day: "numeric", month: "long", year: "numeric" });
+}
+function AccountOrderDetails({ id, onBack }) {
+  const [state, setState] = useState({ status: "loading" });
+  const load = useCallback(async () => {
+    setState({ status: "loading" });
+    try {
+      // This endpoint verifies req.customerId against the order's customerId.
+      const response = await api(`/api/customers/my-orders/${encodeURIComponent(id)}`);
+      const order = response?.order || response?.data?.order || response?.data || response;
+      if (!order || !(order._id || order.id)) throw new Error("The server returned an invalid order response.");
+      setState({ status: "ok", order });
+    } catch (error) {
+      setState({ status: "error", error: error.message || "Unable to load this order." });
+    }
+  }, [id]);
+  useEffect(() => { load(); }, [load]);
+
+  if (state.status === "loading") return <div className="lx-account-order-detail"><button className="lx-link" onClick={onBack}>← Back to my orders</button><p className="lx-muted">Loading order tracking…</p></div>;
+  if (state.status === "error") return <div className="lx-account-order-detail"><button className="lx-link" onClick={onBack}>← Back to my orders</button><div className="lx-notice lx-notice--error">{state.error}</div><button className="lx-btn" onClick={load}>Try again</button></div>;
+
+  const o = state.order;
+  const status = cleanStatus(o.orderStatus || o.status);
+  const currentIndex = DELIVERY_STEPS.findIndex((step) => step.key === status);
+  const cancelled = status === "cancelled";
+  const activeIndex = currentIndex < 0 ? 0 : currentIndex;
+  const currency = String(o.currency || "INR").toUpperCase();
+  const customer = o.customer || o.shippingAddress || {};
+  const items = Array.isArray(o.items) ? o.items : [];
+  const history = Array.isArray(o.trackingHistory) ? [...o.trackingHistory].reverse() : [];
+  const orderNumber = o.orderNumber || o.number || o._id || id;
+  const paymentStatus = String(o.paymentStatus || "pending").replace(/_/g, " ");
+  const eta = o.estimatedDelivery;
+  const etaText = eta?.from && eta?.to
+    ? `${displayDate(eta.from)} – ${displayDate(eta.to)}`
+    : eta ? displayDate(eta) : "Will be updated when available";
+
+  return (
+    <section className="lx-account-order-detail">
+      <button type="button" className="lx-link lx-order-back" onClick={onBack}>← Back to my orders</button>
+      <header className="lx-account-sectionhead">
+        <div><span className="lx-account__eyebrow">ORDER DETAILS</span><h2>Track your order</h2><p>Order #{orderNumber} · Placed {displayDate(o.createdAt)}</p></div>
+        <span className={`lx-account-status ${cancelled ? "is-cancelled" : ""}`}>{status.replace(/_/g, " ")}</span>
+      </header>
+
+      <div className="lx-track-summary">
+        <div><small>ESTIMATED DELIVERY</small><strong>{etaText}</strong></div>
+        <div><small>PAYMENT STATUS</small><strong className="lx-order-paid">{paymentStatus}</strong></div>
+        {o.courierName && <div><small>COURIER</small><strong>{o.courierName}</strong></div>}
+        {o.trackingNumber && <div><small>TRACKING / AWB NUMBER</small><strong>{o.trackingNumber}</strong></div>}
+        {o.trackingUrl && /^https?:\/\//i.test(o.trackingUrl) && <a className="lx-btn lx-btn--sm" href={o.trackingUrl} target="_blank" rel="noopener noreferrer">Track with courier ↗</a>}
+      </div>
+
+      <div className="lx-panel lx-track-panel">
+        <h3>Delivery progress</h3>
+        {cancelled ? <div className="lx-notice lx-notice--error">This order has been cancelled.</div> : <ol className="lx-track-steps">
+          {DELIVERY_STEPS.map((step, index) => {
+            const done = currentIndex >= index;
+            const active = currentIndex === index;
+            return <li key={step.key} className={`${done ? "is-complete" : ""} ${active ? "is-current" : ""}`}>
+              <span className="lx-track-dot">{done ? "✓" : index + 1}</span>
+              <div><strong>{step.label}</strong><small>{step.detail}</small></div>
+            </li>;
+          })}
+        </ol>}
+        {status === "placed" && <p className="lx-muted lx-track-note">Tracking details will appear here as your order moves through delivery.</p>}
+      </div>
+
+      <div className="lx-panel lx-track-panel">
+        <h3>Tracking history</h3>
+        {history.length ? <ul className="lx-track-history">{history.map((entry, index) => <li key={entry._id || `${entry.status}-${entry.updatedAt || index}`}><span className="lx-track-history__dot" /><div><strong>{String(entry.status || "Update").replace(/_/g, " ")}</strong>{entry.note && <p>{entry.note}</p>}<small>{displayDate(entry.updatedAt || entry.createdAt, true)}</small></div></li>)}</ul> : <p className="lx-muted">No tracking updates have been added yet.</p>}
+      </div>
+
+      <div className="lx-order__grid lx-account-track-grid">
+        <div className="lx-panel"><h3>Delivery address</h3><address>{customer.name || ""}<br />{customer.address || ""}<br />{[customer.city, customer.state, customer.postal || customer.postalCode].filter(Boolean).join(", ")}<br />{COUNTRIES.find((c) => c.code === customer.country)?.name || customer.country || ""}</address></div>
+        <div className="lx-panel"><h3>Order summary</h3><dl className="lx-sum"><div><dt>Subtotal</dt><dd>{formatIn(Number(o.subtotal || 0), currency)}</dd></div>{Number(o.discount || 0) > 0 && <div><dt>Discount</dt><dd>−{formatIn(Number(o.discount), currency)}</dd></div>}<div><dt>Shipping</dt><dd>{Number(o.shipping || 0) ? formatIn(Number(o.shipping), currency) : "Free"}</dd></div><div><dt>Tax</dt><dd>{formatIn(Number(o.tax || 0), currency)}</dd></div><div className="lx-sum__total"><dt>Total</dt><dd>{formatIn(Number(o.total || o.totalAmount || 0), currency)}</dd></div></dl></div>
+      </div>
+      <div className="lx-panel lx-track-panel"><h3>Items in this order</h3><ul className="lx-mini">{items.map((item, index) => <li key={item._id || `${item.name || "item"}-${index}`}><span className="lx-mini__name">{item.name || "Product"}{item.variant && <small>{item.variant}</small>}<small>Qty: {Number(item.quantity || item.qty || 1)}</small></span><strong>{formatIn(Number(item.total ?? Number(item.price || 0) * Number(item.quantity || item.qty || 1)), currency)}</strong></li>)}</ul></div>
+    </section>
+  );
+}
+
 /* ==========================================================================
    ACCOUNT
    ========================================================================== */
-function Account() {
-  const { user, login, register, logout, wishlist, count } = useShop();
+function Account({ orderId }) {
+  const { user, login, register, completeAuthentication, logout, wishlist, count, updateCustomer, notify } = useShop();
   const [mode, setMode] = useState("login");
-  const [f, setF] = useState({ name: "", email: "", password: "" });
+  const [f, setF] = useState({ name: "", email: "", password: "", otp: "", newPassword: "" });
+  const [resetToken, setResetToken] = useState("");
+  const [resendSeconds, setResendSeconds] = useState(60);
+  const [profile, setProfile] = useState({ name: "", phone: "", address: "", profilePhoto: "" });
+  const [passwords, setPasswords] = useState({ currentPassword: "", newPassword: "" });
+  const [orders, setOrders] = useState([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [tab, setTab] = useState(() => readHash().query.get("tab") || "profile");
 
-  if (user) {
+  useEffect(() => {
+    if (mode !== "register-otp") return;
+    setResendSeconds(60);
+    const timer = window.setInterval(() => setResendSeconds((n) => Math.max(0, n - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [mode]);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    setProfileLoading(true);
+    api("/api/customers/profile")
+      .then((data) => {
+        if (!active) return;
+        const customer = data.customer || data.user || data;
+        setProfile({ name: customer.name || "", phone: customer.phone || "", address: customer.address || "", profilePhoto: customer.profilePhoto || "" });
+        updateCustomer(customer);
+      })
+      .catch((e) => { if (active) setError(e.message || "Unable to load your profile."); })
+      .finally(() => { if (active) setProfileLoading(false); });
+    api("/api/customers/my-orders")
+      .then((data) => { if (active) setOrders(data.orders || data.items || []); })
+      .catch(() => { if (active) setOrders([]); });
+    return () => { active = false; };
+  }, [user?.id, user?._id, updateCustomer]);
+
+  const onAuthChange = (e) => setF((x) => ({ ...x, [e.target.name]: e.target.value }));
+  const switchMode = (next) => { setMode(next); setError(""); setSuccess(""); setF((x) => ({ ...x, otp: "", password: "", newPassword: "" })); };
+
+  const submitAuth = async (e) => {
+    e.preventDefault(); setBusy(true); setError(""); setSuccess("");
+    try {
+      if (mode === "login") {
+        await login(f.email.trim(), f.password);
+        navigate("/account");
+      } else if (mode === "register") {
+        const data = await register(f.name.trim(), f.email.trim(), f.password);
+        setSuccess(data.message || "Verification code sent to your email.");
+        setMode("register-otp");
+      } else if (mode === "register-otp") {
+        const data = await api("/api/customers/verify-registration-otp", { method: "POST", body: JSON.stringify({ email: f.email.trim(), otp: f.otp.trim() }) });
+        completeAuthentication(data);
+        notify("Your LUXOVIA account is ready");
+        navigate("/account");
+      } else if (mode === "forgot") {
+        const data = await api("/api/customers/forgot-password", { method: "POST", body: JSON.stringify({ email: f.email.trim() }) });
+        setSuccess(data.message || "If an account exists, a code has been sent.");
+        setMode("forgot-otp");
+      } else if (mode === "forgot-otp") {
+        const data = await api("/api/customers/verify-password-otp", { method: "POST", body: JSON.stringify({ email: f.email.trim(), otp: f.otp.trim() }) });
+        setResetToken(data.resetToken || "");
+        setSuccess(data.message || "Email verified. Create a new password.");
+        setMode("reset-password");
+      } else if (mode === "reset-password") {
+        const data = await api("/api/customers/reset-password", { method: "POST", body: JSON.stringify({ email: f.email.trim(), resetToken, newPassword: f.newPassword }) });
+        setSuccess(data.message || "Password updated. Please sign in.");
+        setMode("login");
+        setF((x) => ({ ...x, password: "", otp: "", newPassword: "" }));
+      }
+    } catch (err) { setError(err.message || "Unable to complete your request."); }
+    finally { setBusy(false); }
+  };
+
+  const resendOtp = async () => {
+    setBusy(true); setError(""); setSuccess("");
+    try {
+      const data = await api("/api/customers/resend-registration-otp", { method: "POST", body: JSON.stringify({ email: f.email.trim() }) });
+      setSuccess(data.message || "A new code has been sent.");
+      setResendSeconds(60);
+    } catch (err) { setError(err.message || "Unable to resend the code."); }
+    finally { setBusy(false); }
+  };
+
+  const saveProfile = async (e) => {
+    e.preventDefault(); setBusy(true); setError(""); setSuccess("");
+    try {
+      const data = await api("/api/customers/profile", { method: "PATCH", body: JSON.stringify(profile) });
+      const customer = data.customer || data.user || data;
+      updateCustomer(customer);
+      setProfile({ name: customer.name ?? profile.name, phone: customer.phone ?? profile.phone, address: customer.address ?? profile.address, profilePhoto: customer.profilePhoto ?? profile.profilePhoto });
+      setSuccess("Your profile has been saved."); notify("Profile updated");
+    } catch (err) { setError(err.message || "Unable to save your profile."); }
+    finally { setBusy(false); }
+  };
+
+  const choosePhoto = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) { setError("Choose a JPG, PNG or WebP image."); return; }
+    if (file.size > 2 * 1024 * 1024) { setError("Choose an image smaller than 2 MB."); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 900; const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d"); ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        setProfile((x) => ({ ...x, profilePhoto: canvas.toDataURL("image/jpeg", 0.78) }));
+        setError(""); setSuccess("Photo selected. Save your profile to sync it across devices.");
+      };
+      img.onerror = () => setError("That image could not be opened.");
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const changePassword = async (e) => {
+    e.preventDefault(); setBusy(true); setError(""); setSuccess("");
+    try {
+      const data = await api("/api/customers/change-password", { method: "PATCH", body: JSON.stringify(passwords) });
+      setPasswords({ currentPassword: "", newPassword: "" });
+      setSuccess(data.message || "Password changed successfully.");
+    } catch (err) { setError(err.message || "Unable to change password."); }
+    finally { setBusy(false); }
+  };
+
+  if (!user) {
+    const titles = { login: "Sign in", register: "Create account", "register-otp": "Verify your email", forgot: "Forgot password?", "forgot-otp": "Enter verification code", "reset-password": "Create a new password" };
+    const descriptions = {
+      login: "Sign in to manage your profile, view your orders and keep your shopping saved across devices.",
+      register: "Create your LUXOVIA account. We’ll email you a verification code before activating it.",
+      "register-otp": `Enter the six-digit code sent to ${f.email}. The code expires in 5 minutes.`,
+      forgot: "Enter your registered email address and we’ll send a password reset code.",
+      "forgot-otp": `Enter the six-digit password reset code sent to ${f.email}.`,
+      "reset-password": "Choose a new password with at least 8 characters."
+    };
     return (
-      <section className="lx-page lx-narrow">
-        <h1>Hello, {user.name || user.email}</h1>
-        <p className="lx-muted">Your wishlist and bag are saved to your account and sync across devices.</p>
-        <div className="lx-row">
-          <a className="lx-btn" href="#/wishlist">Wishlist ({wishlist.length})</a>
-          <a className="lx-btn lx-btn--ghost" href="#/cart">Bag ({count})</a>
-          <button type="button" className="lx-link" onClick={logout}>Sign out</button>
-        </div>
+      <section className="lx-page lx-narrow lx-account-auth">
+        <span className="lx-account__eyebrow">WELCOME TO LUXOVIA</span>
+        <h1>{titles[mode]}</h1>
+        <p className="lx-muted">{descriptions[mode]}</p>
+        <form className="lx-fields lx-account" onSubmit={submitAuth}>
+          {mode === "register" && <Field label="Full name" name="name" value={f.name} onChange={onAuthChange} autoComplete="name" full />}
+          {(mode === "login" || mode === "register" || mode === "forgot") && <Field label="Email address" name="email" type="email" value={f.email} onChange={onAuthChange} autoComplete="email" full />}
+          {(mode === "login" || mode === "register") && <Field label="Password" name="password" type="password" value={f.password} onChange={onAuthChange} autoComplete={mode === "login" ? "current-password" : "new-password"} full />}
+          {(mode === "register-otp" || mode === "forgot-otp") && <Field label="6-digit verification code" name="otp" value={f.otp} onChange={onAuthChange} inputMode="numeric" autoComplete="one-time-code" full />}
+          {mode === "reset-password" && <Field label="New password" name="newPassword" type="password" value={f.newPassword} onChange={onAuthChange} autoComplete="new-password" full />}
+          {error && <div className="lx-notice lx-notice--error lx-field--full" role="alert">{error}</div>}
+          {success && <div className="lx-notice lx-notice--success lx-field--full" role="status">{success}</div>}
+          <button type="submit" className="lx-btn lx-btn--block lx-field--full" disabled={busy}>{busy ? "Please wait…" : ({ login: "Sign in", register: "Continue", "register-otp": "Verify email & create account", forgot: "Send reset code", "forgot-otp": "Verify code", "reset-password": "Update password" }[mode])}</button>
+          {mode === "register-otp" && <button type="button" className="lx-link lx-field--full" disabled={busy || resendSeconds > 0} onClick={resendOtp}>{resendSeconds > 0 ? `Resend code in ${resendSeconds}s` : "Resend verification code"}</button>}
+          {mode === "login" && <button type="button" className="lx-link lx-field--full" onClick={() => switchMode("forgot")}>Forgot your password?</button>}
+          {mode === "login" && <button type="button" className="lx-link lx-field--full" onClick={() => switchMode("register")}>New to LUXOVIA? Create an account</button>}
+          {mode === "register" && <button type="button" className="lx-link lx-field--full" onClick={() => switchMode("login")}>Already have an account? Sign in</button>}
+          {(mode === "forgot" || mode === "forgot-otp" || mode === "reset-password") && <button type="button" className="lx-link lx-field--full" onClick={() => switchMode("login")}>Back to sign in</button>}
+          {mode === "register-otp" && <button type="button" className="lx-link lx-field--full" onClick={() => switchMode("register")}>Change registration details</button>}
+        </form>
       </section>
     );
   }
 
-  const submit = async (e) => {
-    e.preventDefault();
-    setBusy(true); setError(null);
-    try {
-      if (mode === "login") await login(f.email, f.password);
-      else await register(f.name, f.email, f.password);
-    } catch (err) { setError(err.message); } finally { setBusy(false); }
-  };
-  const on = (e) => setF((x) => ({ ...x, [e.target.name]: e.target.value }));
+  if (orderId) {
+    return (
+      <section className="lx-page lx-account-page">
+        <header className="lx-account-hero">
+          <div><span className="lx-account__eyebrow">YOUR LUXOVIA</span><h1>My Account</h1><p>Order tracking and delivery updates.</p></div>
+          <button type="button" className="lx-btn lx-btn--ghost" onClick={logout}>Sign out</button>
+        </header>
+        <AccountOrderDetails id={orderId} onBack={() => navigate("/account?tab=orders")} />
+      </section>
+    );
+  }
 
   return (
-    <section className="lx-page lx-narrow">
-      <h1>{mode === "login" ? "Sign in" : "Create account"}</h1>
-      <p className="lx-muted">As a guest, your wishlist and bag are saved on this device. Sign in to keep them everywhere.</p>
-      <form className="lx-fields lx-account" onSubmit={submit}>
-        {mode === "register" && <Field label="Full name" name="name" value={f.name} onChange={on} autoComplete="name" full />}
-        <Field label="Email" name="email" type="email" value={f.email} onChange={on} autoComplete="email" full />
-        <Field label="Password" name="password" type="password" value={f.password} onChange={on} autoComplete={mode === "login" ? "current-password" : "new-password"} full />
-        {error && <div className="lx-notice lx-notice--error lx-field--full" role="alert">{error}</div>}
-        <button type="submit" className="lx-btn lx-btn--block lx-field--full" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button>
-        <button type="button" className="lx-link lx-field--full" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(null); }}>
-          {mode === "login" ? "New to LUXOVIA? Create an account" : "Already have an account? Sign in"}
-        </button>
-      </form>
+    <section className="lx-page lx-account-page">
+      <header className="lx-account-hero">
+        <div><span className="lx-account__eyebrow">YOUR LUXOVIA</span><h1>My Account</h1><p>Welcome back, {user.name || user.email}.</p></div>
+        <button type="button" className="lx-btn lx-btn--ghost" onClick={logout}>Sign out</button>
+      </header>
+      <div className="lx-account-layout">
+        <aside className="lx-account-sidebar">
+          <div className="lx-account-mini"><div className="lx-account-mini__photo">{profile.profilePhoto ? <img src={profile.profilePhoto} alt="Profile" /> : <span>{(profile.name || user.email || "L").charAt(0).toUpperCase()}</span>}</div><strong>{profile.name || user.name || "LUXOVIA Customer"}</strong><small>{user.email}</small></div>
+          <button className={tab === "profile" ? "is-active" : ""} onClick={() => setTab("profile")}>Personal details</button>
+          <button className={tab === "orders" ? "is-active" : ""} onClick={() => setTab("orders")}>My orders <span>{orders.length}</span></button>
+          <button className={tab === "password" ? "is-active" : ""} onClick={() => setTab("password")}>Change password</button>
+          <a href="#/wishlist">Wishlist ({wishlist.length})</a><a href="#/cart">Shopping bag ({count})</a>
+        </aside>
+        <div className="lx-account-content">
+          {(error || success) && <div className={`lx-notice ${error ? "lx-notice--error" : "lx-notice--success"}`} role="status">{error || success}</div>}
+          {tab === "profile" && <>
+            <div className="lx-account-sectionhead"><div><h2>Personal details</h2><p>Update your contact information and profile photo.</p></div></div>
+            {profileLoading ? <p className="lx-muted">Loading your profile…</p> : <form onSubmit={saveProfile} className="lx-account-form">
+              <div className="lx-profile-photo-row"><div className="lx-profile-photo">{profile.profilePhoto ? <img src={profile.profilePhoto} alt="Your profile" /> : <span>{(profile.name || user.email || "L").charAt(0).toUpperCase()}</span>}</div><div><strong>Profile photo</strong><p>JPG, PNG or WebP. Your photo is saved to your account.</p><label className="lx-btn lx-btn--ghost lx-btn--sm lx-upload-label">Choose photo<input type="file" accept="image/png,image/jpeg,image/webp" onChange={choosePhoto} /></label>{profile.profilePhoto && <button type="button" className="lx-link lx-photo-remove" onClick={() => setProfile((x) => ({ ...x, profilePhoto: "" }))}>Remove photo</button>}</div></div>
+              <div className="lx-fields"><Field label="Full name" name="name" value={profile.name} onChange={(e) => setProfile((x) => ({ ...x, name: e.target.value }))} full /><Field label="Registered email" name="email" type="email" value={user.email || ""} readOnly full /><Field label="Phone number" name="phone" type="tel" value={profile.phone} onChange={(e) => setProfile((x) => ({ ...x, phone: e.target.value }))} full /><div className="lx-field lx-field--full"><label htmlFor="lx-profile-address">Address</label><textarea id="lx-profile-address" rows="4" value={profile.address} onChange={(e) => setProfile((x) => ({ ...x, address: e.target.value }))} placeholder="Enter your delivery address" /></div></div>
+              <button type="submit" className="lx-btn" disabled={busy}>{busy ? "Saving…" : "Save changes"}</button>
+            </form>}
+          </>}
+          {tab === "orders" && <><div className="lx-account-sectionhead"><div><h2>My orders</h2><p>Your completed and paid orders.</p></div></div>{orders.length ? <div className="lx-account-orders">{orders.map((o) => <article className="lx-account-order" key={o._id || o.id}><div><small>ORDER</small><strong>#{String(o.orderNumber || o._id || o.id || "").slice(-10)}</strong><span>{o.createdAt ? new Date(o.createdAt).toLocaleDateString() : ""}</span></div><div><small>PAYMENT</small><strong className="lx-order-paid">{o.paymentStatus || "Paid"}</strong></div><div><small>TOTAL</small><strong>{formatIn(Number(o.total || o.totalAmount || 0), o.currency || "INR")}</strong></div><a className="lx-link" href={`#/account/order/${o._id || o.id}`}>View order</a></article>)}</div> : <div className="lx-account-empty"><h3>No orders yet</h3><p>Your paid orders will appear here after checkout.</p><a href="#/shop" className="lx-btn">Explore collection</a></div>}</>}
+          {tab === "password" && <><div className="lx-account-sectionhead"><div><h2>Change password</h2><p>Choose a strong password you do not use elsewhere.</p></div></div><form className="lx-account-form lx-account-password" onSubmit={changePassword}><Field label="Current password" name="currentPassword" type="password" value={passwords.currentPassword} onChange={(e) => setPasswords((x) => ({ ...x, currentPassword: e.target.value }))} autoComplete="current-password" full /><Field label="New password" name="newPassword" type="password" value={passwords.newPassword} onChange={(e) => setPasswords((x) => ({ ...x, newPassword: e.target.value }))} autoComplete="new-password" full /><button className="lx-btn" type="submit" disabled={busy}>{busy ? "Updating…" : "Update password"}</button></form></>}
+        </div>
+      </div>
     </section>
   );
 }
@@ -2086,7 +2286,7 @@ export default function LuxoviaShop({ withNav = true }) {
     case "cart": view = <Cart />; break;
     case "checkout": view = <Checkout />; break;
     case "order": view = <OrderConfirmation id={param} />; break;
-    case "account": view = <Account />; break;
+    case "account": view = <Account orderId={route.parts[1] === "order" ? route.parts[2] : null} />; break;
     default: return null; // home route → your existing hero page renders
   }
   return (

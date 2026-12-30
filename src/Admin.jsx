@@ -139,6 +139,19 @@ export default function Admin() {
   const [orderFilter, setOrderFilter] = useState("all");
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [updatingOrderId, setUpdatingOrderId] = useState("");
+  const [trackingForm, setTrackingForm] = useState({
+    orderStatus: "confirmed",
+    courierName: "",
+    trackingNumber: "",
+    trackingUrl: "",
+    estimatedDelivery: "",
+    note: "",
+  });
+  const [savingTracking, setSavingTracking] = useState(false);
+  // Customer management state
+  const [customers, setCustomers] = useState([]);
+  const [customersLoading, setCustomersLoading] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState("");
 
   const ORDER_STATUSES = ["placed", "confirmed", "processing", "shipped", "out_for_delivery", "delivered", "cancelled"];
   const PAYMENT_STATUSES = ["pending", "paid", "failed", "refunded"];
@@ -213,6 +226,35 @@ export default function Admin() {
     }
   }, [token]);
 
+  const loadCustomers = useCallback(async () => {
+    if (!token) return;
+    setCustomersLoading(true);
+    setError("");
+    try {
+      const response = await fetch(`${API}/api/admin/customers`, {
+        method: "GET",
+        headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+      });
+      const data = await readApiResponse(response);
+      setCustomers(Array.isArray(data.customers) ? data.customers : []);
+      setConnectionStatus("connected");
+    } catch (err) {
+      console.error("Load customers error:", err);
+      setError(err.message || "Unable to load customers.");
+    } finally {
+      setCustomersLoading(false);
+    }
+  }, [token]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter((customer) =>
+      [customer.name, customer.email, customer.phone]
+        .some((value) => String(value || "").toLowerCase().includes(q))
+    );
+  }, [customers, customerSearch]);
+
   const changeOrderStatus = async (orderId, orderStatus) => {
     setUpdatingOrderId(orderId);
     setError("");
@@ -232,6 +274,74 @@ export default function Admin() {
     } catch (err) {
       setError(err.message || "Unable to update order status.");
     } finally {
+      setUpdatingOrderId("");
+    }
+  };
+
+  const openOrderDetails = (order) => {
+    setSelectedOrder(order);
+    setTrackingForm({
+      orderStatus: order.orderStatus || "placed",
+      courierName: order.courierName || "",
+      trackingNumber: order.trackingNumber || "",
+      trackingUrl: order.trackingUrl || "",
+      estimatedDelivery: order.estimatedDelivery
+        ? new Date(order.estimatedDelivery).toISOString().slice(0, 10)
+        : "",
+      note: "",
+    });
+    setError("");
+    setSuccess("");
+  };
+
+  const updateTrackingField = (event) => {
+    const { name, value } = event.target;
+    setTrackingForm((current) => ({ ...current, [name]: value }));
+  };
+
+  const saveOrderTracking = async (event) => {
+    event.preventDefault();
+    if (!selectedOrder?._id) return;
+
+    setSavingTracking(true);
+    setUpdatingOrderId(selectedOrder._id);
+    setError("");
+    setSuccess("");
+
+    try {
+      const response = await fetch(`${API}/api/orders/admin/status/${selectedOrder._id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          orderStatus: trackingForm.orderStatus,
+          courierName: trackingForm.courierName.trim(),
+          trackingNumber: trackingForm.trackingNumber.trim(),
+          trackingUrl: trackingForm.trackingUrl.trim(),
+          estimatedDelivery: trackingForm.estimatedDelivery || null,
+          note: trackingForm.note.trim(),
+        }),
+      });
+
+      const data = await readApiResponse(response);
+      setSuccess(data.message || "Order tracking updated successfully.");
+      await loadOrders();
+
+      const updatedOrder = data.order || {
+        ...selectedOrder,
+        ...trackingForm,
+        estimatedDelivery: trackingForm.estimatedDelivery || null,
+      };
+      setSelectedOrder(updatedOrder);
+      setTrackingForm((current) => ({ ...current, note: "" }));
+    } catch (err) {
+      console.error("Save order tracking error:", err);
+      setError(err.message || "Unable to save order tracking details.");
+    } finally {
+      setSavingTracking(false);
       setUpdatingOrderId("");
     }
   };
@@ -689,6 +799,21 @@ export default function Admin() {
           </button>
 
           <button
+            className={activePage === "customers" ? "active" : ""}
+            onClick={() => {
+              setActivePage("customers");
+              setError("");
+              setSuccess("");
+              setSidebarOpen(false);
+              loadCustomers();
+            }}
+          >
+            <Icon name="dashboard" />
+            <span>Customers</span>
+            <small>{customers.length}</small>
+          </button>
+
+          <button
             className={activePage === "offers" ? "active" : ""}
             onClick={() => { setActivePage("offers"); setError(""); setSuccess(""); setSidebarOpen(false); }}
           >
@@ -754,6 +879,8 @@ export default function Admin() {
                   ? "Offers Management"
                   : activePage === "orders"
                   ? "Order Management"
+                  : activePage === "customers"
+                  ? "Customer Management"
                   : activePage === "edit"
                   ? "Edit Product"
                   : "Add New Product"}
@@ -1004,7 +1131,7 @@ export default function Admin() {
                         <td><strong>{formatMoney(order.total, order.currency)}</strong></td>
                         <td><span className={`lx-admin-badge ${order.paymentStatus === "paid" ? "available" : "unavailable"}`}>{prettyStatus(order.paymentStatus)}</span></td>
                         <td><select aria-label={`Delivery status for ${order.orderNumber}`} value={order.orderStatus || "placed"} disabled={updatingOrderId === order._id} onChange={e => changeOrderStatus(order._id, e.target.value)}>{ORDER_STATUSES.map(s => <option key={s} value={s}>{prettyStatus(s)}</option>)}</select></td>
-                        <td><button type="button" className="lx-admin-secondary" onClick={() => setSelectedOrder(order)}>View</button></td>
+                        <td><button type="button" className="lx-admin-secondary" onClick={() => openOrderDetails(order)}>View</button></td>
                       </tr>
                     ))}
                   </tbody>
@@ -1023,9 +1150,139 @@ export default function Admin() {
                     <div><b>{item.name}</b><small>{item.variant || ""} · Qty {item.quantity}</small></div><strong>{formatMoney(Number(item.price || 0) * Number(item.quantity || 0), selectedOrder.currency)}</strong>
                   </div>)}</div>
                   <div className="lx-order-totals">{[["Subtotal", selectedOrder.subtotal], ["Shipping", selectedOrder.shipping], ["Tax", selectedOrder.tax], ["Discount", selectedOrder.discount]].map(([label, value]) => <div key={label}><span>{label}</span><span>{formatMoney(value, selectedOrder.currency)}</span></div>)}<div className="lx-order-grand-total"><b>Total</b><b>{formatMoney(selectedOrder.total, selectedOrder.currency)}</b></div></div>
-                  <div className="lx-order-modal-actions"><label>Update delivery status<select value={selectedOrder.orderStatus || "placed"} disabled={updatingOrderId === selectedOrder._id} onChange={e => changeOrderStatus(selectedOrder._id, e.target.value)}>{ORDER_STATUSES.map(s => <option key={s} value={s}>{prettyStatus(s)}</option>)}</select></label><button type="button" className="lx-admin-secondary" onClick={() => setSelectedOrder(null)}>Close</button></div>
+                  <form className="lx-order-tracking-form" onSubmit={saveOrderTracking}>
+                    <div className="lx-order-tracking-heading">
+                      <div><h3>Shipment & Tracking Details</h3><p>Update delivery progress and share tracking information with the customer.</p></div>
+                    </div>
+                    <div className="lx-order-tracking-grid">
+                      <label>Delivery Status
+                        <select name="orderStatus" value={trackingForm.orderStatus} onChange={updateTrackingField} required>
+                          {ORDER_STATUSES.map(status => <option key={status} value={status}>{prettyStatus(status)}</option>)}
+                        </select>
+                      </label>
+                      <label>Courier Company
+                        <input name="courierName" value={trackingForm.courierName} onChange={updateTrackingField} placeholder="e.g. Delhivery, Blue Dart" />
+                      </label>
+                      <label>Tracking Number
+                        <input name="trackingNumber" value={trackingForm.trackingNumber} onChange={updateTrackingField} placeholder="Enter shipment tracking number" />
+                      </label>
+                      <label>Tracking URL
+                        <input name="trackingUrl" type="url" value={trackingForm.trackingUrl} onChange={updateTrackingField} placeholder="https://courier.com/track/..." />
+                      </label>
+                      <label>Estimated Delivery Date
+                        <input name="estimatedDelivery" type="date" value={trackingForm.estimatedDelivery} onChange={updateTrackingField} />
+                      </label>
+                      <label className="lx-order-tracking-note">Status Update Note
+                        <textarea name="note" rows="3" value={trackingForm.note} onChange={updateTrackingField} placeholder="e.g. Parcel handed over to courier." />
+                      </label>
+                    </div>
+                    <div className="lx-order-tracking-actions">
+                      <button type="submit" className="lx-order-save-tracking" disabled={savingTracking || updatingOrderId === selectedOrder._id}>
+                        {savingTracking ? "Saving Tracking..." : "Save Tracking Details"}
+                      </button>
+                      <button type="button" className="lx-admin-secondary" onClick={() => setSelectedOrder(null)}>Close</button>
+                    </div>
+                  </form>
+                  {Array.isArray(selectedOrder.trackingHistory) && selectedOrder.trackingHistory.length > 0 && (
+                    <div className="lx-order-tracking-history">
+                      <h3>Tracking History</h3>
+                      {[...selectedOrder.trackingHistory].reverse().map((entry, index) => (
+                        <div className="lx-order-history-entry" key={`${entry.updatedAt || "history"}-${index}`}>
+                          <span className="lx-order-history-dot" />
+                          <div><b>{prettyStatus(entry.status)}</b>{entry.note && <p>{entry.note}</p>}<small>{entry.updatedAt ? new Date(entry.updatedAt).toLocaleString("en-IN") : ""}</small></div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>}
+            </section>
+          )}
+
+          {/* CUSTOMER MANAGEMENT */}
+          {activePage === "customers" && (
+            <section className="lx-orders-page">
+              <div className="lx-admin-page-intro">
+                <div>
+                  <h2>Registered Customers</h2>
+                  <p>Customer accounts registered on your LUXOVIA store.</p>
+                </div>
+                <button type="button" onClick={loadCustomers}>
+                  <Icon name="refresh" size={17} /> Refresh Customers
+                </button>
+              </div>
+
+              <div className="lx-admin-stats lx-order-stats">
+                <div className="lx-admin-stat">
+                  <span>Total Registered Customers</span>
+                  <strong>{customers.length}</strong>
+                  <small>Customer accounts</small>
+                </div>
+                <div className="lx-admin-stat">
+                  <span>Customers With Paid Orders</span>
+                  <strong>{customers.filter((c) => Number(c.totalOrders || 0) > 0).length}</strong>
+                  <small>At least one paid order</small>
+                </div>
+                <div className="lx-admin-stat">
+                  <span>Total Paid Orders</span>
+                  <strong>{customers.reduce((sum, c) => sum + Number(c.totalOrders || 0), 0)}</strong>
+                  <small>Linked to customer accounts</small>
+                </div>
+                <div className="lx-admin-stat">
+                  <span>Total Customer Revenue</span>
+                  <strong>{formatMoney(customers.reduce((sum, c) => sum + Number(c.totalSpent || 0), 0), "INR")}</strong>
+                  <small>Paid order totals</small>
+                </div>
+              </div>
+
+              <div className="lx-admin-filter-bar">
+                <div className="lx-admin-search">
+                  <Icon name="search" size={18} />
+                  <input
+                    type="text"
+                    value={customerSearch}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
+                    placeholder="Search customer name, email or phone..."
+                  />
+                </div>
+              </div>
+
+              <div className="lx-admin-table-card">
+                <div className="lx-admin-table-wrap">
+                  <table className="lx-admin-table lx-orders-table">
+                    <thead>
+                      <tr>
+                        <th>CUSTOMER</th>
+                        <th>PHONE</th>
+                        <th>REGISTERED</th>
+                        <th>PAID ORDERS</th>
+                        <th>AMOUNT SPENT</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {customersLoading ? (
+                        <tr><td colSpan="5" className="lx-admin-table-empty">Loading customers...</td></tr>
+                      ) : filteredCustomers.length === 0 ? (
+                        <tr><td colSpan="5" className="lx-admin-table-empty">No registered customers found.</td></tr>
+                      ) : filteredCustomers.map((customer) => (
+                        <tr key={customer._id || customer.id}>
+                          <td>
+                            <strong>{customer.name || "—"}</strong>
+                            <small style={{ display: "block" }}>{customer.email || "—"}</small>
+                          </td>
+                          <td>{customer.phone || "—"}</td>
+                          <td>{customer.joinedDate ? new Date(customer.joinedDate).toLocaleDateString("en-IN") : "—"}</td>
+                          <td>{Number(customer.totalOrders || 0)}</td>
+                          <td><strong>{formatMoney(customer.totalSpent, "INR")}</strong></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="lx-admin-table-footer">
+                  Showing {customersLoading ? 0 : filteredCustomers.length} customer(s)
+                </div>
+              </div>
             </section>
           )}
 
@@ -1480,7 +1737,24 @@ const orderManagementStyles = `
 .lx-order-totals .lx-order-grand-total { border-top:1px solid #ddd; margin-top:6px; padding-top:12px; font-size:16px; }
 .lx-order-modal-actions { display:flex; justify-content:space-between; align-items:end; gap:12px; border-top:1px solid #eee; padding-top:16px; }
 .lx-order-modal-actions label { display:grid; gap:7px; font-size:12px; font-weight:600; }
-@media(max-width:600px) { .lx-order-modal-backdrop { padding:8px; } .lx-order-modal { padding:17px; max-height:96vh; } .lx-order-detail-grid { grid-template-columns:1fr; gap:10px; } .lx-order-modal-actions { align-items:stretch; flex-direction:column; } .lx-order-modal-actions select { width:100%; } }
+.lx-order-tracking-form { border-top:1px solid #eee; margin-top:20px; padding-top:18px; }
+.lx-order-tracking-heading h3, .lx-order-tracking-history h3 { margin:0 0 5px; font-size:16px; }
+.lx-order-tracking-heading p { margin:0 0 15px; color:#777; font-size:12px; }
+.lx-order-tracking-grid { display:grid; grid-template-columns:1fr 1fr; gap:13px; }
+.lx-order-tracking-grid label { display:grid; gap:7px; color:#454553; font-size:12px; font-weight:650; min-width:0; }
+.lx-order-tracking-grid input, .lx-order-tracking-grid select, .lx-order-tracking-grid textarea { width:100%; min-width:0; box-sizing:border-box; padding:11px 12px; border:1px solid #dedee5; border-radius:9px; background:#fff; color:#252536; font:inherit; font-weight:400; }
+.lx-order-tracking-grid textarea { resize:vertical; }
+.lx-order-tracking-note { grid-column:1 / -1; }
+.lx-order-tracking-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:16px; }
+.lx-order-save-tracking { border:0; border-radius:9px; background:#17181c; color:#fff; padding:11px 17px; font-weight:650; cursor:pointer; }
+.lx-order-save-tracking:disabled { opacity:.6; cursor:not-allowed; }
+.lx-order-tracking-history { border-top:1px solid #eee; margin-top:20px; padding-top:18px; }
+.lx-order-history-entry { position:relative; display:flex; gap:11px; padding:10px 0; }
+.lx-order-history-dot { flex:0 0 9px; width:9px; height:9px; margin-top:5px; border-radius:50%; background:#b49b68; }
+.lx-order-history-entry b { font-size:13px; }
+.lx-order-history-entry p { margin:4px 0; color:#555; font-size:12px; }
+.lx-order-history-entry small { color:#888; font-size:11px; }
+@media(max-width:600px) { .lx-order-modal-backdrop { padding:8px; } .lx-order-modal { padding:17px; max-height:96vh; } .lx-order-detail-grid { grid-template-columns:1fr; gap:10px; } .lx-order-modal-actions { align-items:stretch; flex-direction:column; } .lx-order-modal-actions select { width:100%; } .lx-order-tracking-grid { grid-template-columns:1fr; } .lx-order-tracking-note { grid-column:auto; } .lx-order-tracking-actions { flex-direction:column; } .lx-order-tracking-actions button { width:100%; } }
 `;
 
 /* =========================================================

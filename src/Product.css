@@ -840,3 +840,168 @@ html body .lx-root .lx-page.lx-shop .lx-grid {
     overflow: hidden;
   }
 }
+
+/* ── Customer account dashboard ─────────────────────────────────── */
+.lx-account-page { max-width: 1280px; }
+.lx-account__eyebrow { display: inline-block; margin-bottom: 12px; color: var(--lx-muted); font-size: 10px; font-weight: 600; letter-spacing: .2em; }
+.lx-account-hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding-bottom: 30px; margin-bottom: 34px; border-bottom: 1px solid var(--lx-border); }
+.lx-account-hero h1 { margin: 0 0 8px; }
+.lx-account-hero p { margin: 0; color: var(--lx-muted); font-size: 14px; }
+.lx-account-layout { display: grid; grid-template-columns: 250px minmax(0,1fr); gap: clamp(28px,5vw,72px); align-items: start; }
+.lx-account-sidebar { display: flex; flex-direction: column; border: 1px solid var(--lx-border); background: var(--lx-surface); padding: 12px; }
+.lx-account-mini { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 7px; padding: 18px 8px 22px; margin-bottom: 8px; border-bottom: 1px solid var(--lx-border); }
+.lx-account-mini__photo,.lx-profile-photo { display: grid; place-items: center; overflow: hidden; flex: 0 0 auto; border-radius: 50%; background: var(--lx-hover); color: var(--lx-text); font-family: var(--lx-serif); }
+.lx-account-mini__photo { width: 76px; height: 76px; font-size: 30px; }
+.lx-account-mini__photo img,.lx-profile-photo img { width: 100%; height: 100%; object-fit: cover; }
+.lx-account-mini strong { font-size: 14px; font-weight: 600; }
+.lx-account-mini small { max-width: 100%; overflow-wrap: anywhere; color: var(--lx-muted); font-size: 11px; }
+.lx-account-sidebar > button,.lx-account-sidebar > a { display: flex; justify-content: space-between; align-items: center; min-height: 46px; padding: 0 12px; border: 0; border-bottom: 1px solid var(--lx-border); background: transparent; text-align: left; font-size: 13px; }
+.lx-account-sidebar > button:last-of-type,.lx-account-sidebar > a:last-child { border-bottom: 0; }
+.lx-account-sidebar > button.is-active { background: var(--lx-text); color: white; }
+.lx-account-sidebar > button span { font-size: 11px; opacity: .7; }
+.lx-account-content { min-width: 0; }
+.lx-account-sectionhead { display: flex; justify-content: space-between; align-items: center; padding-bottom: 20px; margin-bottom: 24px; border-bottom: 1px solid var(--lx-border); }
+.lx-account-sectionhead h2 { font-family: var(--lx-serif); font-size: 28px; font-weight: 400; margin: 0 0 6px; }
+.lx-account-sectionhead p { color: var(--lx-muted); font-size: 13px; margin: 0; }
+.lx-account-form { display: flex; flex-direction: column; align-items: flex-start; gap: 24px; }
+.lx-account-form .lx-fields { width: 100%; }
+.lx-account-form textarea { width: 100%; min-height: 110px; padding: 14px; border: 1px solid var(--lx-border); background: var(--lx-surface); color: var(--lx-text); font: inherit; resize: vertical; }
+.lx-account-form input[readonly] { background: var(--lx-hover); color: var(--lx-muted); cursor: not-allowed; }
+.lx-profile-photo-row { display: flex; align-items: center; gap: 20px; width: 100%; padding: 20px; background: var(--lx-surface); border: 1px solid var(--lx-border); }
+.lx-profile-photo { width: 92px; height: 92px; font-size: 34px; }
+.lx-profile-photo-row strong { font-size: 14px; }
+.lx-profile-photo-row p { margin: 5px 0 12px; color: var(--lx-muted); font-size: 12px; line-height: 1.5; }
+.lx-upload-label { position: relative; overflow: hidden; cursor: pointer; }
+.lx-upload-label input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.lx-photo-remove { margin-left: 14px; }
+.lx-notice--success { border-color: #9db9a1; background: #f0f6f0; color: #315b38; }
+.lx-account-orders { display: flex; flex-direction: column; gap: 10px; }
+.lx-account-order { display: grid; grid-template-columns: 1.2fr .8fr .8fr auto; gap: 18px; align-items: center; padding: 18px; background: var(--lx-surface); border: 1px solid var(--lx-border); }
+.lx-account-order > div { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.lx-account-order small { color: var(--lx-muted); font-size: 9px; letter-spacing: .12em; }
+.lx-account-order strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.lx-account-order span { color: var(--lx-muted); font-size: 11px; }
+.lx-order-paid { color: #397345; text-transform: capitalize; }
+.lx-account-empty { padding: 42px 20px; text-align: center; background: var(--lx-surface); border: 1px solid var(--lx-border); }
+.lx-account-empty h3 { margin: 0 0 8px; font-family: var(--lx-serif); font-size: 24px; font-weight: 400; }
+.lx-account-empty p { margin: 0 0 20px; color: var(--lx-muted); font-size: 13px; }
+.lx-account-password { max-width: 520px; }
+@media (max-width: 760px) {
+ .lx-account-hero { align-items: flex-start; flex-direction: column; }
+ .lx-account-layout { grid-template-columns: 1fr; gap: 24px; }
+ .lx-account-sidebar { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0; }
+ .lx-account-mini { grid-column: 1/-1; }
+ .lx-account-sidebar > button,.lx-account-sidebar > a { min-height: 44px; font-size: 12px; }
+ .lx-account-order { grid-template-columns: 1fr 1fr; }
+ .lx-account-order > a { justify-self: start; }
+}
+@media (max-width: 480px) {
+ .lx-profile-photo-row { align-items: flex-start; padding: 14px; gap: 13px; }
+ .lx-profile-photo { width: 68px; height: 68px; }
+ .lx-photo-remove { display: block; margin: 10px 0 0; }
+ .lx-account-order { gap: 14px; padding: 14px; }
+ .lx-account-sectionhead h2 { font-size: 24px; }
+}
+
+
+/* ── Email OTP account verification ─────────────────────────────── */
+.lx-account-auth .lx-fields { display: grid; grid-template-columns: 1fr; gap: 15px; }
+.lx-account-auth .lx-link { justify-self: start; text-align: left; }
+.lx-account-auth .lx-btn:disabled,.lx-account-auth .lx-link:disabled { opacity: .48; cursor: not-allowed; }
+.lx-account-auth .lx-notice { margin: 2px 0; }
+
+
+/* ── Customer order tracking detail ─────────────────────────────── */
+.lx-account-order-detail { min-width: 0; animation: lx-rise .45s var(--lx-ease) both; }
+.lx-account-order-detail > .lx-order-back { display: inline-flex; margin: 0 0 22px; }
+.lx-account-order-detail .lx-account-sectionhead { align-items: center; gap: 18px; }
+.lx-account-status {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 9px 13px; border: 1px solid var(--lx-border); background: var(--lx-surface);
+  color: var(--lx-text); font-size: 11px; font-weight: 600; letter-spacing: .08em;
+  text-transform: uppercase; white-space: nowrap;
+}
+.lx-account-status.is-cancelled { border-color: #d9aaa5; color: #9c342b; background: #fbf1ef; }
+.lx-track-summary {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 1px; margin: 0 0 20px; border: 1px solid var(--lx-border);
+  background: var(--lx-border);
+}
+.lx-track-summary > div {
+  display: flex; flex-direction: column; justify-content: center; gap: 8px;
+  min-width: 0; min-height: 88px; padding: 17px 18px; background: var(--lx-surface);
+}
+.lx-track-summary > div small {
+  color: var(--lx-muted); font-size: 9px; font-weight: 600; letter-spacing: .13em;
+}
+.lx-track-summary > div strong {
+  color: var(--lx-text); font-size: 13px; font-weight: 600; line-height: 1.5;
+  overflow-wrap: anywhere; text-transform: capitalize;
+}
+.lx-track-summary > a { align-self: stretch; justify-self: stretch; margin: 12px; }
+.lx-track-panel { min-width: 0; }
+.lx-track-panel > h3,
+.lx-account-track-grid .lx-panel > h3 {
+  margin: 0 0 20px; font-family: var(--lx-serif); font-size: 22px; font-weight: 400;
+}
+.lx-track-steps {
+  position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px; margin: 0; padding: 12px 0 4px; list-style: none;
+}
+.lx-track-steps::before {
+  content: ""; position: absolute; top: 27px; left: 7.5%; right: 7.5%;
+  height: 1px; background: var(--lx-border);
+}
+.lx-track-steps li {
+  position: relative; z-index: 1; display: flex; flex-direction: column;
+  align-items: center; gap: 12px; min-width: 0; text-align: center;
+}
+.lx-track-dot {
+  display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 30px;
+  border: 1px solid #d8d5ce; border-radius: 50%; background: var(--lx-surface);
+  color: var(--lx-muted); font-size: 11px; font-weight: 600;
+}
+.lx-track-steps li.is-complete .lx-track-dot {
+  border-color: var(--lx-text); background: var(--lx-text); color: #fff;
+}
+.lx-track-steps li.is-current .lx-track-dot {
+  box-shadow: 0 0 0 5px rgba(17,17,17,.09);
+}
+.lx-track-steps li > div { display: flex; flex-direction: column; gap: 5px; }
+.lx-track-steps li strong { font-size: 11px; font-weight: 600; line-height: 1.4; }
+.lx-track-steps li small { color: var(--lx-muted); font-size: 10px; line-height: 1.45; }
+.lx-track-note { margin: 20px 0 0; font-size: 12px; line-height: 1.6; }
+.lx-track-history { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0; list-style: none; }
+.lx-track-history li { position: relative; display: grid; grid-template-columns: 14px minmax(0,1fr); gap: 12px; padding: 0 0 20px; }
+.lx-track-history li:not(:last-child)::after {
+  content: ""; position: absolute; top: 13px; bottom: 0; left: 6px;
+  width: 1px; background: var(--lx-border);
+}
+.lx-track-history__dot {
+  position: relative; z-index: 1; width: 13px; height: 13px; margin-top: 3px;
+  border: 2px solid var(--lx-text); border-radius: 50%; background: var(--lx-surface);
+}
+.lx-track-history li > div { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.lx-track-history li strong { font-size: 12px; font-weight: 600; text-transform: capitalize; }
+.lx-track-history li p { margin: 0; color: var(--lx-text); font-size: 12px; line-height: 1.55; }
+.lx-track-history li small { color: var(--lx-muted); font-size: 10px; }
+.lx-account-track-grid { align-items: stretch; margin-top: 20px; }
+.lx-account-track-grid .lx-panel { min-width: 0; }
+.lx-account-track-grid address { overflow-wrap: anywhere; }
+.lx-account-order-detail > .lx-track-panel { margin-top: 20px; }
+
+@media (max-width: 900px) {
+  .lx-track-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 22px; }
+  .lx-track-steps::before { display: none; }
+}
+@media (max-width: 600px) {
+  .lx-account-order-detail .lx-account-sectionhead { align-items: flex-start; flex-direction: column; }
+  .lx-track-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lx-track-summary > div { min-height: 78px; padding: 13px; }
+  .lx-track-summary > a { grid-column: 1 / -1; }
+  .lx-track-steps { gap: 20px 8px; }
+  .lx-track-steps li strong { font-size: 10px; }
+  .lx-track-steps li small { font-size: 9px; }
+  .lx-track-panel { padding: 18px; }
+  .lx-account-track-grid { grid-template-columns: 1fr; }
+}

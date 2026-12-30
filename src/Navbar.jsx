@@ -9,6 +9,7 @@ const Icon = ({ children, size = 24 }) => (
 const SearchIcon = () => <Icon><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></Icon>;
 const BagIcon = () => <Icon><path d="M5 8h14l-1 13H6L5 8Z" /><path d="M9 8V6a3 3 0 0 1 6 0v2" /></Icon>;
 const HeartIcon = () => <Icon><path d="M12 20.5s-7.5-4.6-9.2-9.4C1.6 7.7 3.6 4.5 6.9 4.5c1.9 0 3.5 1 5.1 3 1.6-2 3.2-3 5.1-3 3.3 0 5.3 3.2 4.1 6.6-1.7 4.8-9.2 9.4-9.2 9.4Z" /></Icon>;
+const UserIcon = () => <Icon><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.5-3.4 3.1-5.5 7-5.5s6.5 2.1 7 5.5" /></Icon>;
 const Chevron = () => <Icon size={16}><path d="m6 9 6 6 6-6" /></Icon>;
 
 const links = [
@@ -69,6 +70,10 @@ export default function Navbar() {
             onClick={() => setSearchOpen(true)}>
             <SearchIcon />
           </button>
+
+          <a href="#/account" className="lxn__iconbtn" aria-label="My account" title="My account">
+            <UserIcon />
+          </a>
 
           <a href="#/wishlist" className="lxn__iconbtn"
             aria-label={`Wishlist, ${wishlist.length} items`}>

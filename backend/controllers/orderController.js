@@ -1,12 +1,6 @@
 const Order = require("../models/order");
 const Product = require("../models/product");
-const Customer = require("../models/customer");
 const STATIC_PRODUCTS = require("../config/staticCatalogue");
-const mongoose = require("mongoose");
-
-// ========================================
-// PAYPAL CONFIGURATION
-// ========================================
 
 const PAYPAL_BASE =
     process.env.PAYPAL_MODE === "live"
@@ -37,11 +31,11 @@ let exchangeCache = {
 };
 
 const getExchangeRates = async () => {
-    const now = Date.now();
+    const CACHE_TIME = 6 * 60 * 60 * 1000;
 
     if (
         exchangeCache.rates &&
-        now - exchangeCache.updatedAt < 60 * 60 * 1000
+        Date.now() - exchangeCache.updatedAt < CACHE_TIME
     ) {
         return exchangeCache.rates;
     }
@@ -51,18 +45,18 @@ const getExchangeRates = async () => {
     );
 
     if (!response.ok) {
-        throw new Error("Unable to fetch exchange rates");
+        throw new Error("Unable to retrieve exchange rates.");
     }
 
     const data = await response.json();
 
     if (!data.rates) {
-        throw new Error("Invalid exchange rate response");
+        throw new Error("Invalid exchange-rate response.");
     }
 
     exchangeCache = {
         rates: data.rates,
-        updatedAt: now
+        updatedAt: Date.now()
     };
 
     return data.rates;
@@ -77,7 +71,7 @@ const getPayPalAccessToken = async () => {
     const clientSecret = process.env.PAYPAL_CLIENT_SECRET;
 
     if (!clientId || !clientSecret) {
-        throw new Error("PayPal credentials are missing");
+        throw new Error("PayPal credentials are missing.");
     }
 
     const credentials = Buffer
@@ -99,7 +93,8 @@ const getPayPalAccessToken = async () => {
     const data = await response.json();
 
     if (!response.ok || !data.access_token) {
-        throw new Error("Unable to authenticate with PayPal");
+        console.error("PayPal authentication error:", data);
+        throw new Error("Unable to authenticate with PayPal.");
     }
 
     return data.access_token;
@@ -109,73 +104,172 @@ const getPayPalAccessToken = async () => {
 // SHIPPING CALCULATION
 // ========================================
 
-const calculateShipping = (subtotal, country) => {
-    const normalizedCountry = String(country || "")
-        .trim()
-        .toLowerCase();
+const calculateShipping = (country, shippingMethod, subtotal) => {
+    const zones = [
+        {
+            countries: ["IN"],
+            freeOver: 1999,
+            standard: 99,
+            express: 249
+        },
+        {
+            countries: ["AE", "SA", "QA", "KW", "BH", "OM"],
+            freeOver: 7999,
+            standard: 899,
+            express: 1799
+        },
+        {
+            countries: ["US", "CA"],
+            freeOver: 8999,
+            standard: 1199,
+            express: 2499
+        },
+        {
+            countries: [
+                "GB", "DE", "FR", "IT", "ES", "NL",
+                "IE", "BE", "AT", "PT", "SE", "CH",
+                "DK", "FI", "NO"
+            ],
+            freeOver: 8999,
+            standard: 1099,
+            express: 2299
+        },
+        {
+            countries: [
+                "AU", "NZ", "SG", "MY", "JP", "CN", "HK"
+            ],
+            freeOver: 7999,
+            standard: 999,
+            express: 2099
+        }
+    ];
 
-    if (normalizedCountry === "india" && subtotal >= 5000) {
+    const zone = zones.find(
+        item => item.countries.includes(country)
+    ) || {
+        freeOver: 9999,
+        standard: 1499,
+        express: 2999
+    };
+
+    if (subtotal >= zone.freeOver) {
         return 0;
     }
 
-    if (normalizedCountry === "india") {
-        return 100;
+    if (!["standard", "express"].includes(shippingMethod)) {
+        throw new Error("Invalid shipping method.");
     }
 
-    return 500;
+    return zone[shippingMethod];
 };
 
 // ========================================
-// BUILD ORDER ITEMS
+// BUILD AND VALIDATE ORDER ITEMS
 // ========================================
 
 const buildOrderItems = async (items) => {
     if (!Array.isArray(items) || items.length === 0) {
-        throw new Error("Your cart is empty");
+        throw new Error("Your cart is empty.");
+    }
+
+    if (items.length > 50) {
+        throw new Error("Too many products in one order.");
     }
 
     const orderItems = [];
+    let subtotal = 0;
 
     for (const item of items) {
-        const quantity = Number(item.quantity);
+        const id = String(
+            item.id || item.productId || item._id || ""
+        ).trim();
 
-        if (!Number.isInteger(quantity) || quantity < 1) {
-            throw new Error("Invalid product quantity");
-        }
-
-        let product = null;
+        const quantity = Number(
+            item.qty ?? item.quantity
+        );
 
         if (
-            item.productId &&
-            mongoose.Types.ObjectId.isValid(item.productId)
+            !id ||
+            !Number.isSafeInteger(quantity) ||
+            quantity < 1 ||
+            quantity > 20
         ) {
-            product = await Product.findById(item.productId);
+            throw new Error("Invalid product or quantity.");
         }
 
+        const staticProduct = STATIC_PRODUCTS.find(
+            product => String(product.id) === id
+        );
+
+        if (staticProduct) {
+            if (
+                staticProduct.stock !== undefined &&
+                staticProduct.stock < quantity
+            ) {
+                throw new Error(
+                    `${staticProduct.name} has insufficient stock.`
+                );
+            }
+
+            const price = Number(staticProduct.price);
+
+            if (!Number.isFinite(price) || price < 0) {
+                throw new Error("Invalid product price.");
+            }
+
+            orderItems.push({
+                name: staticProduct.name,
+                image: staticProduct.image || "",
+                variant: String(item.variant || ""),
+                price,
+                quantity
+            });
+
+            subtotal += price * quantity;
+            continue;
+        }
+
+        if (!/^[a-f\d]{24}$/i.test(id)) {
+            throw new Error(`Invalid product: ${id}`);
+        }
+
+        const product = await Product.findOne({
+            _id: id,
+            isActive: true
+        });
+
         if (!product) {
-            product = STATIC_PRODUCTS.find(
-                p => String(p._id) === String(item.productId)
+            throw new Error(
+                "One of your products is unavailable."
             );
         }
 
-        if (!product) {
-            throw new Error("Product not found");
+        if (product.stock < quantity) {
+            throw new Error(
+                `${product.name} has insufficient stock.`
+            );
         }
 
-        const price = Number(
-            product.offerPrice || product.price
-        );
+        const price =
+            Number(product.offerPrice) > 0
+                ? Number(product.offerPrice)
+                : Number(product.price);
 
         if (!Number.isFinite(price) || price < 0) {
-            throw new Error("Invalid product price");
+            throw new Error(
+                `Invalid price for ${product.name}.`
+            );
         }
 
+        const selectedVariant = String(item.variant || "");
+
         if (
-            product.stock !== undefined &&
-            product.stock < quantity
+            selectedVariant &&
+            product.variants?.length &&
+            !product.variants.includes(selectedVariant)
         ) {
             throw new Error(
-                `Insufficient stock for ${product.name}`
+                `Invalid variant for ${product.name}.`
             );
         }
 
@@ -183,17 +277,23 @@ const buildOrderItems = async (items) => {
             productId: product._id,
             name: product.name,
             image: product.images?.[0] || product.image || "",
+            variant: selectedVariant,
             price,
-            quantity,
-            variant: item.variant || ""
+            quantity
         });
+
+        subtotal += price * quantity;
     }
 
-    return orderItems;
+    return {
+        items: orderItems,
+        subtotal: roundMoney(subtotal, "INR")
+    };
 };
 
 // ========================================
 // CREATE CHECKOUT SESSION
+// PAYPAL + BANK TRANSFER + COD
 // ========================================
 
 const createCheckoutSession = async (req, res) => {
@@ -201,157 +301,213 @@ const createCheckoutSession = async (req, res) => {
         const {
             items,
             customer,
-            currency = "INR",
-            paymentMethod = "PAYPAL"
+            shippingMethod,
+            paymentMethod,
+            displayCurrency,
+            successUrl,
+            cancelUrl
         } = req.body;
 
-        // Validate customer details
         if (
             !customer ||
             !customer.name ||
             !customer.email ||
             !customer.phone ||
-            !customer.address ||
-            !customer.country
+            !customer.country ||
+            !customer.address
         ) {
             return res.status(400).json({
                 success: false,
-                message: "Please provide complete customer details."
+                message: "Please complete your delivery details."
             });
         }
 
-        const selectedCurrency = String(currency).toUpperCase();
+        const country = String(
+            customer.country
+        ).trim().toUpperCase();
+
+        if (!/^[A-Z]{2}$/.test(country)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid delivery country."
+            });
+        }
 
         if (
-            !PAYPAL_CURRENCIES.has(selectedCurrency) &&
-            selectedCurrency !== "INR"
+            !["PAYPAL", "BANK_TRANSFER", "COD"].includes(
+                paymentMethod
+            )
         ) {
-            return res.status(400).json({
-                success: false,
-                message: "Unsupported currency."
-            });
-        }
-
-        if (!["PAYPAL", "BANK_TRANSFER"].includes(paymentMethod)) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid payment method."
             });
         }
 
-        // PayPal does not support INR
-        if (
-            paymentMethod === "PAYPAL" &&
-            selectedCurrency === "INR"
-        ) {
+        if (paymentMethod === "COD" && country !== "IN") {
             return res.status(400).json({
                 success: false,
-                message: "PayPal does not support INR. Select another currency."
+                message: "Cash on Delivery is available only in India."
             });
         }
 
-        // Build order items
-        const orderItems = await buildOrderItems(items);
+        const currency = String(
+            displayCurrency || "INR"
+        ).trim().toUpperCase();
 
-        const subtotalINR = orderItems.reduce(
-            (total, item) => total + item.price * item.quantity,
-            0
-        );
-
-        const shippingINR = calculateShipping(
-            subtotalINR,
-            customer.country
-        );
-
-        const totalINR = subtotalINR + shippingINR;
-
-        // Convert currency
-        let exchangeRate = 1;
-
-        if (selectedCurrency !== "INR") {
-            const rates = await getExchangeRates();
-
-            exchangeRate = rates[selectedCurrency];
-
-            if (!exchangeRate) {
-                throw new Error("Exchange rate unavailable.");
-            }
+        if (
+            paymentMethod === "PAYPAL" &&
+            !PAYPAL_CURRENCIES.has(currency)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: `PayPal does not support ${currency} in this integration.`
+            });
         }
 
-        const subtotal = roundMoney(
-            subtotalINR * exchangeRate,
-            selectedCurrency
+        const {
+            items: orderItems,
+            subtotal
+        } = await buildOrderItems(items);
+
+        const shippingINR = calculateShipping(
+            country,
+            shippingMethod,
+            subtotal
+        );
+
+        const needsConversion = currency !== "INR";
+
+        const rates = needsConversion
+            ? await getExchangeRates()
+            : null;
+
+        const rate = needsConversion
+            ? Number(rates[currency])
+            : 1;
+
+        if (!Number.isFinite(rate) || rate <= 0) {
+            throw new Error(
+                "Exchange rate unavailable for selected currency."
+            );
+        }
+
+        const chargeCurrency =
+            paymentMethod === "COD" ? "INR" : currency;
+
+        const chargeRate =
+            paymentMethod === "COD" ? 1 : rate;
+
+        const convertedSubtotal = roundMoney(
+            subtotal * chargeRate,
+            chargeCurrency
         );
 
         const shipping = roundMoney(
-            shippingINR * exchangeRate,
-            selectedCurrency
+            shippingINR * chargeRate,
+            chargeCurrency
         );
+
+        const tax = 0;
+        const discount = 0;
 
         const total = roundMoney(
-            totalINR * exchangeRate,
-            selectedCurrency
+            convertedSubtotal + shipping + tax - discount,
+            chargeCurrency
         );
 
-        // Generate order number
-        const orderNumber =
-            "LUX-" +
-            Date.now().toString(36).toUpperCase() +
-            "-" +
-            Math.random().toString(36).slice(2, 7).toUpperCase();
+        if (!Number.isFinite(total) || total <= 0) {
+            throw new Error("Invalid order total.");
+        }
 
-        // Create order
-        const order = new Order({
+        const orderNumber =
+            "LX" +
+            Date.now().toString() +
+            Math.floor(1000 + Math.random() * 9000);
+
+        const customerId =
+            req.customerId ||
+            req.customer?._id ||
+            null;
+
+        const order = await Order.create({
             orderNumber,
+            customerId,
 
             customer: {
-                name: customer.name,
-                email: customer.email.toLowerCase().trim(),
+                name: String(customer.name).trim(),
+                email: String(customer.email).trim().toLowerCase(),
                 phone: String(customer.phone).trim(),
-                country: customer.country,
-                state: customer.state || "",
-                city: customer.city || "",
-                address: customer.address,
-                postal: customer.postal || ""
+                country,
+                state: String(customer.state || "").trim(),
+                city: String(customer.city || "").trim(),
+                address: String(customer.address).trim(),
+                postal: String(customer.postal || "").trim()
             },
-
-            customerId: req.customer?._id || null,
 
             items: orderItems,
 
-            subtotal,
+            subtotal: convertedSubtotal,
             shipping,
-            tax: 0,
-            discount: 0,
+            tax,
+            discount,
             total,
 
-            currency: selectedCurrency,
+            currency: chargeCurrency,
 
             paymentMethod,
             paymentStatus: "pending",
-            orderStatus: "placed"
+            orderStatus: "placed",
+
+            trackingHistory: [{
+                status: "placed",
+                note: "Order placed successfully.",
+                updatedAt: new Date()
+            }]
         });
 
-        await order.save();
+        const frontendUrl = String(
+            process.env.FRONTEND_URL || successUrl || ""
+        ).replace(/\/$/, "");
 
-        // ========================================
-        // BANK TRANSFER
-        // ========================================
+        const orderSuccessUrl =
+            `${frontendUrl}/#/order/${order._id}`;
+
+        if (paymentMethod === "COD") {
+            return res.status(201).json({
+                success: true,
+                paymentMethod: "COD",
+                orderId: order._id.toString(),
+                orderNumber: order.orderNumber,
+                paymentStatus: "pending",
+                url: orderSuccessUrl
+            });
+        }
 
         if (paymentMethod === "BANK_TRANSFER") {
             return res.status(201).json({
                 success: true,
-                message: "Order created. Complete your bank transfer.",
-                orderId: order._id,
+                paymentMethod: "BANK_TRANSFER",
+                orderId: order._id.toString(),
                 orderNumber: order.orderNumber,
                 total: order.total,
-                currency: order.currency
+                currency: order.currency,
+                paymentStatus: "pending",
+                message: "Order placed. Complete your bank transfer. Payment will be confirmed after verification.",
+                url: orderSuccessUrl
             });
         }
 
-        // ========================================
-        // PAYPAL CHECKOUT
-        // ========================================
+        const backendUrl = String(
+            process.env.BACKEND_URL ||
+            `http://127.0.0.1:${process.env.PORT || 5000}`
+        ).replace(/\/$/, "");
+
+        if (!frontendUrl || !cancelUrl) {
+            throw new Error(
+                "Checkout return URLs are not configured."
+            );
+        }
 
         const accessToken = await getPayPalAccessToken();
 
@@ -361,8 +517,9 @@ const createCheckoutSession = async (req, res) => {
                 method: "POST",
 
                 headers: {
+                    Authorization: `Bearer ${accessToken}`,
                     "Content-Type": "application/json",
-                    Authorization: `Bearer ${accessToken}`
+                    "PayPal-Request-Id": `luxovia-${order._id}`
                 },
 
                 body: JSON.stringify({
@@ -370,12 +527,16 @@ const createCheckoutSession = async (req, res) => {
 
                     purchase_units: [
                         {
-                            reference_id: String(order._id),
+                            reference_id: order._id.toString(),
+                            custom_id: order.orderNumber,
+
+                            description:
+                                `LUXOVIA order ${order.orderNumber}`,
 
                             amount: {
-                                currency_code: selectedCurrency,
+                                currency_code: chargeCurrency,
                                 value: total.toFixed(
-                                    ZERO_DECIMAL.has(selectedCurrency)
+                                    ZERO_DECIMAL.has(chargeCurrency)
                                         ? 0
                                         : 2
                                 )
@@ -384,11 +545,13 @@ const createCheckoutSession = async (req, res) => {
                     ],
 
                     application_context: {
-                        return_url:
-                            `${process.env.BACKEND_URL}/api/checkout/capture?orderId=${order._id}`,
+                        brand_name: "LUXOVIA",
+                        user_action: "PAY_NOW",
 
-                        cancel_url:
-                            `${process.env.FRONTEND_URL}/#/checkout?cancelled=true`
+                        return_url:
+                            `${backendUrl}/api/checkout/capture?orderId=${order._id}`,
+
+                        cancel_url: cancelUrl
                     }
                 })
             }
@@ -397,8 +560,15 @@ const createCheckoutSession = async (req, res) => {
         const paypalData = await paypalResponse.json();
 
         if (!paypalResponse.ok) {
-            console.error("PayPal checkout error:", paypalData);
-            throw new Error("Unable to create PayPal checkout.");
+            console.error(
+                "PayPal create order error:",
+                paypalData
+            );
+
+            throw new Error(
+                paypalData.message ||
+                "Unable to create PayPal checkout."
+            );
         }
 
         const approvalLink = paypalData.links?.find(
@@ -406,18 +576,20 @@ const createCheckoutSession = async (req, res) => {
         )?.href;
 
         if (!approvalLink) {
-            throw new Error("PayPal approval link not found.");
+            throw new Error(
+                "PayPal approval link was not returned."
+            );
         }
 
         order.paypalOrderId = paypalData.id;
-
         await order.save();
 
         return res.status(201).json({
             success: true,
-            message: "PayPal checkout created.",
-            orderId: order._id,
+            paymentMethod: "PAYPAL",
+            orderId: order._id.toString(),
             orderNumber: order.orderNumber,
+            url: approvalLink,
             approvalUrl: approvalLink
         });
 
@@ -426,7 +598,7 @@ const createCheckoutSession = async (req, res) => {
 
         return res.status(400).json({
             success: false,
-            message: error.message || "Checkout failed."
+            message: error.message || "Unable to process checkout."
         });
     }
 };
@@ -436,11 +608,12 @@ const createCheckoutSession = async (req, res) => {
 
 const capturePayPalOrder = async (req, res) => {
     try {
-        const { orderId, token } = req.query;
+        const orderId = String(req.query.orderId || "");
+        const paypalToken = String(req.query.token || "");
 
-        if (!orderId || !token) {
+        if (!orderId || !paypalToken) {
             return res.status(400).send(
-                "Missing PayPal order information."
+                "Invalid PayPal return information."
             );
         }
 
@@ -450,15 +623,13 @@ const capturePayPalOrder = async (req, res) => {
             return res.status(404).send("Order not found.");
         }
 
-        // Already paid
         if (order.paymentStatus === "paid") {
             return res.redirect(
                 `${process.env.FRONTEND_URL}/#/order/${order._id}`
             );
         }
 
-        // Verify PayPal order ID
-        if (order.paypalOrderId !== token) {
+        if (order.paypalOrderId !== paypalToken) {
             return res.status(400).send(
                 "PayPal verification failed."
             );
@@ -466,9 +637,8 @@ const capturePayPalOrder = async (req, res) => {
 
         const accessToken = await getPayPalAccessToken();
 
-        // Capture PayPal payment
         const response = await fetch(
-            `${PAYPAL_BASE}/v2/checkout/orders/${encodeURIComponent(token)}/capture`,
+            `${PAYPAL_BASE}/v2/checkout/orders/${encodeURIComponent(paypalToken)}/capture`,
             {
                 method: "POST",
                 headers: {
@@ -484,32 +654,44 @@ const capturePayPalOrder = async (req, res) => {
         if (!response.ok) {
             console.error("PayPal capture error:", captureData);
 
+            order.paymentStatus = "failed";
+            await order.save();
+
             return res.status(400).send(
                 "PayPal payment capture failed."
             );
         }
 
         const capture =
-            captureData.purchase_units?.[0]?.payments?.captures?.[0];
+            captureData.purchase_units?.[0]
+                ?.payments?.captures?.[0];
 
-        // Verify payment status, currency and amount
         if (
             captureData.status !== "COMPLETED" ||
             capture?.status !== "COMPLETED" ||
             capture.amount?.currency_code !== order.currency ||
             Math.abs(
-                Number(capture.amount?.value) - Number(order.total)
+                Number(capture.amount?.value) -
+                Number(order.total)
             ) > (ZERO_DECIMAL.has(order.currency) ? 0 : 0.01)
         ) {
+            order.paymentStatus = "failed";
+            await order.save();
+
             return res.status(400).send(
                 "Payment verification failed."
             );
         }
 
-        // Mark order as paid only after successful verification
         order.paymentStatus = "paid";
         order.orderStatus = "confirmed";
         order.paypalCaptureId = capture.id;
+
+        order.trackingHistory.push({
+            status: "confirmed",
+            note: "PayPal payment confirmed successfully.",
+            updatedAt: new Date()
+        });
 
         await order.save();
 
@@ -529,17 +711,18 @@ const capturePayPalOrder = async (req, res) => {
 
 // ========================================
 // CUSTOMER: TRACK ORDER
+// Order Number + Email
 // ========================================
 
 const trackOrder = async (req, res) => {
     try {
-        const orderNumber = String(req.body.orderNumber || "")
-            .trim()
-            .toUpperCase();
+        const orderNumber = String(
+            req.body.orderNumber || ""
+        ).trim().toUpperCase();
 
-        const email = String(req.body.email || "")
-            .trim()
-            .toLowerCase();
+        const email = String(
+            req.body.email || ""
+        ).trim().toLowerCase();
 
         if (!orderNumber || !email) {
             return res.status(400).json({
@@ -560,20 +743,36 @@ const trackOrder = async (req, res) => {
             });
         }
 
-        return res.status(200).json({
+        return res.json({
             success: true,
 
             order: {
                 orderNumber: order.orderNumber,
+
                 items: order.items,
+
                 subtotal: order.subtotal,
                 shipping: order.shipping,
+                tax: order.tax,
+                discount: order.discount,
                 total: order.total,
+
                 currency: order.currency,
+
                 paymentMethod: order.paymentMethod,
                 paymentStatus: order.paymentStatus,
+
                 orderStatus: order.orderStatus,
-                createdAt: order.createdAt
+
+                courierName: order.courierName,
+                trackingNumber: order.trackingNumber,
+                trackingUrl: order.trackingUrl,
+                estimatedDelivery: order.estimatedDelivery,
+
+                trackingHistory: order.trackingHistory,
+
+                createdAt: order.createdAt,
+                updatedAt: order.updatedAt
             }
         });
 
@@ -604,9 +803,38 @@ const getOrder = async (req, res) => {
             });
         }
 
-        return res.status(200).json({
+        return res.json({
             success: true,
-            order
+
+            order: {
+                _id: order._id,
+                orderNumber: order.orderNumber,
+
+                items: order.items,
+
+                subtotal: order.subtotal,
+                shipping: order.shipping,
+                tax: order.tax,
+                discount: order.discount,
+                total: order.total,
+
+                currency: order.currency,
+
+                paymentMethod: order.paymentMethod,
+                paymentStatus: order.paymentStatus,
+
+                orderStatus: order.orderStatus,
+
+                courierName: order.courierName,
+                trackingNumber: order.trackingNumber,
+                trackingUrl: order.trackingUrl,
+                estimatedDelivery: order.estimatedDelivery,
+
+                trackingHistory: order.trackingHistory,
+
+                createdAt: order.createdAt,
+                updatedAt: order.updatedAt
+            }
         });
 
     } catch (error) {
@@ -618,6 +846,8 @@ const getOrder = async (req, res) => {
         });
     }
 };
+
+
 // ========================================
 // ADMIN: GET ALL PAID ORDERS
 // ========================================
@@ -630,7 +860,7 @@ const getAllOrders = async (req, res) => {
             .sort({ createdAt: -1 })
             .select("-__v");
 
-        return res.status(200).json({
+        return res.json({
             success: true,
             count: orders.length,
             orders
@@ -645,8 +875,6 @@ const getAllOrders = async (req, res) => {
         });
     }
 };
-
-
 // ========================================
 // ADMIN: PENDING BANK TRANSFERS
 // ========================================
@@ -660,7 +888,7 @@ const getPendingBankTransfers = async (req, res) => {
             .sort({ createdAt: -1 })
             .select("-__v");
 
-        return res.status(200).json({
+        return res.json({
             success: true,
             count: orders.length,
             orders
@@ -699,13 +927,6 @@ const verifyBankTransfer = async (req, res) => {
             });
         }
 
-        if (order.paymentStatus === "paid") {
-            return res.status(409).json({
-                success: false,
-                message: "Payment is already verified."
-            });
-        }
-
         if (order.paymentStatus !== "pending") {
             return res.status(400).json({
                 success: false,
@@ -716,9 +937,15 @@ const verifyBankTransfer = async (req, res) => {
         order.paymentStatus = "paid";
         order.orderStatus = "confirmed";
 
+        order.trackingHistory.push({
+            status: "confirmed",
+            note: "Bank transfer verified successfully.",
+            updatedAt: new Date()
+        });
+
         await order.save();
 
-        return res.status(200).json({
+        return res.json({
             success: true,
             message: "Bank transfer verified successfully.",
             order
@@ -749,7 +976,6 @@ const getDashboardStats = async (req, res) => {
             refundedOrders,
             revenueByCurrency
         ] = await Promise.all([
-
             Order.countDocuments(),
 
             Order.countDocuments({
@@ -793,9 +1019,8 @@ const getDashboardStats = async (req, res) => {
             ])
         ]);
 
-        return res.status(200).json({
+        return res.json({
             success: true,
-
             stats: {
                 totalOrders,
                 totalRevenue: revenueByCurrency,
@@ -818,12 +1043,19 @@ const getDashboardStats = async (req, res) => {
 
 
 // ========================================
-// ADMIN: UPDATE ORDER STATUS
+// ADMIN: UPDATE ORDER STATUS + TRACKING
 // ========================================
 
 const updateOrderStatus = async (req, res) => {
     try {
-        const { orderStatus } = req.body;
+        const {
+            orderStatus,
+            courierName,
+            trackingNumber,
+            trackingUrl,
+            estimatedDelivery,
+            note
+        } = req.body;
 
         const allowedStatuses = [
             "placed",
@@ -851,20 +1083,88 @@ const updateOrderStatus = async (req, res) => {
             });
         }
 
-        if (order.paymentStatus !== "paid") {
+        // Require confirmed payment, except COD orders.
+        if (
+            order.paymentStatus !== "paid" &&
+            order.paymentMethod !== "COD"
+        ) {
             return res.status(400).json({
                 success: false,
-                message: "Only paid orders can be updated."
+                message: "Payment must be confirmed before updating this order."
             });
         }
 
+        // Update courier information.
+        if (courierName !== undefined) {
+            order.courierName = String(courierName).trim();
+        }
+
+        if (trackingNumber !== undefined) {
+            order.trackingNumber = String(trackingNumber).trim();
+        }
+
+        // Validate tracking URL.
+        if (trackingUrl !== undefined) {
+            const urlValue = String(trackingUrl).trim();
+
+            if (urlValue) {
+                try {
+                    const parsedUrl = new URL(urlValue);
+
+                    if (
+                        !["http:", "https:"].includes(parsedUrl.protocol)
+                    ) {
+                        throw new Error("Invalid URL protocol.");
+                    }
+
+                } catch (error) {
+                    return res.status(400).json({
+                        success: false,
+                        message: "Please enter a valid tracking URL."
+                    });
+                }
+            }
+
+            order.trackingUrl = urlValue;
+        }
+
+        // Update estimated delivery date.
+        if (estimatedDelivery !== undefined) {
+            if (!estimatedDelivery) {
+                order.estimatedDelivery = null;
+            } else {
+                const deliveryDate = new Date(estimatedDelivery);
+
+                if (Number.isNaN(deliveryDate.getTime())) {
+                    return res.status(400).json({
+                        success: false,
+                        message: "Invalid estimated delivery date."
+                    });
+                }
+
+                order.estimatedDelivery = deliveryDate;
+            }
+        }
+
+        const statusChanged =
+            order.orderStatus !== orderStatus;
+
         order.orderStatus = orderStatus;
+
+        // Add tracking history when status changes or a note is supplied.
+        if (statusChanged || (note && String(note).trim())) {
+            order.trackingHistory.push({
+                status: orderStatus,
+                note: String(note || "").trim(),
+                updatedAt: new Date()
+            });
+        }
 
         await order.save();
 
-        return res.status(200).json({
+        return res.json({
             success: true,
-            message: "Order status updated successfully.",
+            message: "Order tracking updated successfully.",
             order
         });
 
@@ -873,7 +1173,7 @@ const updateOrderStatus = async (req, res) => {
 
         return res.status(500).json({
             success: false,
-            message: error.message
+            message: "Unable to update order tracking."
         });
     }
 };
