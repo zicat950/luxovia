@@ -4,13 +4,12 @@ const Order = require("../models/order");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const nodemailer = require("nodemailer");
+const { Resend } = require("resend");
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_WAIT_MS = 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
 
-// Customer response format
 const formatCustomer = (customer) => ({
   id: customer._id,
   name: customer.name,
@@ -23,7 +22,6 @@ const formatCustomer = (customer) => ({
   updatedAt: customer.updatedAt
 });
 
-// Generate login token
 const generateToken = (customer) => {
   if (!process.env.JWT_SECRET) {
     throw new Error("JWT_SECRET is missing");
@@ -36,7 +34,6 @@ const generateToken = (customer) => {
   );
 };
 
-// Hash OTP and reset tokens
 const hashValue = (value) =>
   crypto
     .createHash("sha256")
@@ -45,28 +42,23 @@ const hashValue = (value) =>
     )
     .digest("hex");
 
-// Generate six-digit OTP
 const createOtp = () => crypto.randomInt(100000, 1000000).toString();
 
-// Send Gmail OTP
 const sendOtpEmail = async (email, otp, purpose) => {
-  if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {
-    throw new Error("Gmail SMTP is not configured.");
+  if (!process.env.RESEND_API_KEY) {
+    throw new Error("RESEND_API_KEY is not configured.");
   }
 
-  const transporter = nodemailer.createTransport({
-    service: "gmail",
-    auth: {
-      user: process.env.GMAIL_USER,
-      pass: String(process.env.GMAIL_APP_PASSWORD).replace(/\s/g, "")
-    }
-  });
-
+  const resend = new Resend(process.env.RESEND_API_KEY);
   const isRegistration = purpose === "registration";
 
-  await transporter.sendMail({
-    from: `"LUXOVIA" <${process.env.GMAIL_USER}>`,
+  const fromEmail =
+    process.env.RESEND_FROM_EMAIL || "onboarding@resend.dev";
+
+  const { data, error } = await resend.emails.send({
+    from: `LUXOVIA <${fromEmail}>`,
     to: email,
+
     subject: isRegistration
       ? "Verify your LUXOVIA account"
       : "Your LUXOVIA password reset code",
@@ -94,6 +86,13 @@ const sendOtpEmail = async (email, otp, purpose) => {
       </div>
     `
   });
+
+  if (error) {
+    console.error("Resend OTP email error:", error);
+    throw new Error(error.message || "Failed to send OTP email.");
+  }
+
+  return data;
 };
 
 // =====================================
@@ -144,7 +143,8 @@ exports.registerCustomer = async (req, res) => {
 
     if (
       existingPending &&
-      Date.now() - existingPending.lastOtpSentAt.getTime() < RESEND_WAIT_MS
+      Date.now() - existingPending.lastOtpSentAt.getTime() <
+        RESEND_WAIT_MS
     ) {
       return res.status(429).json({
         success: false,
@@ -178,7 +178,10 @@ exports.registerCustomer = async (req, res) => {
     try {
       await sendOtpEmail(normalizedEmail, otp, "registration");
     } catch (mailError) {
-      await PendingCustomer.deleteOne({ email: normalizedEmail });
+      await PendingCustomer.deleteOne({
+        email: normalizedEmail
+      });
+
       throw mailError;
     }
 
@@ -187,12 +190,13 @@ exports.registerCustomer = async (req, res) => {
       requiresOtp: true,
       message: "A verification code has been sent to your email."
     });
+
   } catch (error) {
     console.error("Registration OTP error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Unable to send verification code. Check Gmail SMTP configuration."
+      message: "Unable to send verification code. Check Resend configuration."
     });
   }
 };
@@ -213,9 +217,9 @@ exports.verifyRegistrationOtp = async (req, res) => {
       });
     }
 
-    const pending = await PendingCustomer.findOne({ email }).select(
-      "+passwordHash +otpHash"
-    );
+    const pending = await PendingCustomer.findOne({
+      email
+    }).select("+passwordHash +otpHash");
 
     if (!pending) {
       return res.status(400).json({
@@ -225,7 +229,9 @@ exports.verifyRegistrationOtp = async (req, res) => {
     }
 
     if (pending.otpExpires < new Date()) {
-      await PendingCustomer.deleteOne({ _id: pending._id });
+      await PendingCustomer.deleteOne({
+        _id: pending._id
+      });
 
       return res.status(400).json({
         success: false,
@@ -234,7 +240,9 @@ exports.verifyRegistrationOtp = async (req, res) => {
     }
 
     if (pending.otpAttempts >= MAX_OTP_ATTEMPTS) {
-      await PendingCustomer.deleteOne({ _id: pending._id });
+      await PendingCustomer.deleteOne({
+        _id: pending._id
+      });
 
       return res.status(429).json({
         success: false,
@@ -252,8 +260,6 @@ exports.verifyRegistrationOtp = async (req, res) => {
       });
     }
 
-    // Password is already bcrypt-hashed in PendingCustomer.
-    // Do not hash it a second time.
     const customer = new Customer({
       name: pending.name,
       email: pending.email,
@@ -265,7 +271,10 @@ exports.verifyRegistrationOtp = async (req, res) => {
     customer.$locals.passwordAlreadyHashed = true;
 
     await customer.save();
-    await PendingCustomer.deleteOne({ _id: pending._id });
+
+    await PendingCustomer.deleteOne({
+      _id: pending._id
+    });
 
     return res.status(201).json({
       success: true,
@@ -273,6 +282,7 @@ exports.verifyRegistrationOtp = async (req, res) => {
       token: generateToken(customer),
       customer: formatCustomer(customer)
     });
+
   } catch (error) {
     console.error("Registration OTP verification error:", error);
 
@@ -294,9 +304,20 @@ exports.verifyRegistrationOtp = async (req, res) => {
 // RESEND REGISTRATION OTP
 // =====================================
 
+// =====================================
+// RESEND REGISTRATION OTP
+// =====================================
+
 exports.resendRegistrationOtp = async (req, res) => {
   try {
     const email = String(req.body.email || "").trim().toLowerCase();
+
+    if (!email) {
+      return res.status(400).json({
+        success: false,
+        message: "Email is required."
+      });
+    }
 
     const pending = await PendingCustomer.findOne({ email });
 
@@ -307,7 +328,10 @@ exports.resendRegistrationOtp = async (req, res) => {
       });
     }
 
-    if (Date.now() - pending.lastOtpSentAt.getTime() < RESEND_WAIT_MS) {
+    if (
+      Date.now() - pending.lastOtpSentAt.getTime() <
+      RESEND_WAIT_MS
+    ) {
       return res.status(429).json({
         success: false,
         message: "Please wait 60 seconds before requesting another code."
@@ -316,28 +340,32 @@ exports.resendRegistrationOtp = async (req, res) => {
 
     const otp = createOtp();
 
+    // Send the new OTP first.
+    await sendOtpEmail(email, otp, "registration");
+
+    // Update MongoDB only after successful email delivery request.
     pending.otpHash = hashValue(otp);
     pending.otpExpires = new Date(Date.now() + OTP_TTL_MS);
     pending.otpAttempts = 0;
     pending.lastOtpSentAt = new Date();
 
     await pending.save();
-    await sendOtpEmail(email, otp, "registration");
 
     return res.json({
       success: true,
       message: "A new verification code has been sent."
     });
+
   } catch (error) {
     console.error("Resend registration OTP error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Unable to resend verification code."
+      message: "Unable to resend verification code. Please try again."
     });
   }
 };
-
+  
 // =====================================
 // CUSTOMER LOGIN
 // =====================================
@@ -374,6 +402,7 @@ exports.loginCustomer = async (req, res) => {
       token: generateToken(customer),
       customer: formatCustomer(customer)
     });
+
   } catch (error) {
     console.error("Login error:", error);
 
@@ -384,13 +413,16 @@ exports.loginCustomer = async (req, res) => {
   }
 };
 
+
 // =====================================
 // FORGOT PASSWORD - SEND OTP
 // =====================================
 
 exports.forgotPassword = async (req, res) => {
   try {
-    const email = String(req.body.email || "").trim().toLowerCase();
+    const email = String(req.body.email || "")
+      .trim()
+      .toLowerCase();
 
     if (!email) {
       return res.status(400).json({
@@ -414,7 +446,9 @@ exports.forgotPassword = async (req, res) => {
     const otp = createOtp();
 
     customer.passwordResetOtpHash = hashValue(otp);
-    customer.passwordResetOtpExpires = new Date(Date.now() + OTP_TTL_MS);
+    customer.passwordResetOtpExpires = new Date(
+      Date.now() + OTP_TTL_MS
+    );
     customer.passwordResetOtpAttempts = 0;
 
     await customer.save();
@@ -424,6 +458,7 @@ exports.forgotPassword = async (req, res) => {
     } catch (mailError) {
       customer.passwordResetOtpHash = undefined;
       customer.passwordResetOtpExpires = undefined;
+
       await customer.save();
 
       throw mailError;
@@ -433,6 +468,7 @@ exports.forgotPassword = async (req, res) => {
       success: true,
       message: genericMessage
     });
+
   } catch (error) {
     console.error("Forgot password error:", error);
 
@@ -443,16 +479,22 @@ exports.forgotPassword = async (req, res) => {
   }
 };
 
+
 // =====================================
 // VERIFY FORGOT PASSWORD OTP
 // =====================================
 
 exports.verifyPasswordOtp = async (req, res) => {
   try {
-    const email = String(req.body.email || "").trim().toLowerCase();
+    const email = String(req.body.email || "")
+      .trim()
+      .toLowerCase();
+
     const otp = String(req.body.otp || "").trim();
 
-    const customer = await Customer.findOne({ email }).select(
+    const customer = await Customer.findOne({
+      email
+    }).select(
       "+passwordResetOtpHash +passwordResetOtpExpires +passwordResetOtpAttempts"
     );
 
@@ -477,7 +519,10 @@ exports.verifyPasswordOtp = async (req, res) => {
       });
     }
 
-    if (!/^\d{6}$/.test(otp) || hashValue(otp) !== customer.passwordResetOtpHash) {
+    if (
+      !/^\d{6}$/.test(otp) ||
+      hashValue(otp) !== customer.passwordResetOtpHash
+    ) {
       customer.passwordResetOtpAttempts += 1;
       await customer.save();
 
@@ -490,6 +535,7 @@ exports.verifyPasswordOtp = async (req, res) => {
     const resetToken = crypto.randomBytes(32).toString("hex");
 
     customer.passwordResetTokenHash = hashValue(resetToken);
+
     customer.passwordResetTokenExpires = new Date(
       Date.now() + 10 * 60 * 1000
     );
@@ -505,6 +551,7 @@ exports.verifyPasswordOtp = async (req, res) => {
       message: "Email verified. Create your new password.",
       resetToken
     });
+
   } catch (error) {
     console.error("Password OTP verification error:", error);
 
@@ -514,6 +561,7 @@ exports.verifyPasswordOtp = async (req, res) => {
     });
   }
 };
+
 
 // =====================================
 // RESET PASSWORD
@@ -531,13 +579,16 @@ exports.resetPassword = async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message: "A valid reset token and a password of at least 8 characters are required."
+        message:
+          "A valid reset token and a password of at least 8 characters are required."
       });
     }
 
     const customer = await Customer.findOne({
       email: String(email).trim().toLowerCase()
-    }).select("+passwordResetTokenHash +passwordResetTokenExpires");
+    }).select(
+      "+passwordResetTokenHash +passwordResetTokenExpires"
+    );
 
     if (
       !customer ||
@@ -552,6 +603,7 @@ exports.resetPassword = async (req, res) => {
     }
 
     customer.password = String(newPassword);
+
     customer.passwordResetTokenHash = undefined;
     customer.passwordResetTokenExpires = undefined;
 
@@ -561,6 +613,7 @@ exports.resetPassword = async (req, res) => {
       success: true,
       message: "Password updated. You can now sign in."
     });
+
   } catch (error) {
     console.error("Reset password error:", error);
 
@@ -590,6 +643,7 @@ exports.getCustomerProfile = async (req, res) => {
       success: true,
       customer: formatCustomer(customer)
     });
+
   } catch (error) {
     console.error("Profile fetch error:", error);
 
@@ -599,6 +653,7 @@ exports.getCustomerProfile = async (req, res) => {
     });
   }
 };
+
 
 // =====================================
 // UPDATE CUSTOMER PROFILE
@@ -618,7 +673,10 @@ exports.updateCustomerProfile = async (req, res) => {
     }
 
     if (name !== undefined) {
-      if (typeof name !== "string" || name.trim().length < 2) {
+      if (
+        typeof name !== "string" ||
+        name.trim().length < 2
+      ) {
         return res.status(400).json({
           success: false,
           message: "Please enter a valid name."
@@ -667,6 +725,7 @@ exports.updateCustomerProfile = async (req, res) => {
       message: "Profile updated successfully.",
       customer: formatCustomer(customer)
     });
+
   } catch (error) {
     console.error("Profile update error:", error);
 
@@ -676,6 +735,7 @@ exports.updateCustomerProfile = async (req, res) => {
     });
   }
 };
+
 
 // =====================================
 // CHANGE CUSTOMER PASSWORD
@@ -699,9 +759,9 @@ exports.changeCustomerPassword = async (req, res) => {
       });
     }
 
-    const customer = await Customer.findById(req.customerId).select(
-      "+password"
-    );
+    const customer = await Customer.findById(
+      req.customerId
+    ).select("+password");
 
     if (!customer) {
       return res.status(404).json({
@@ -723,12 +783,14 @@ exports.changeCustomerPassword = async (req, res) => {
     }
 
     customer.password = newPassword;
+
     await customer.save();
 
     return res.json({
       success: true,
       message: "Password changed successfully."
     });
+
   } catch (error) {
     console.error("Password update error:", error);
 
@@ -739,6 +801,7 @@ exports.changeCustomerPassword = async (req, res) => {
   }
 };
 
+
 // =====================================
 // GET CUSTOMER ORDERS
 // =====================================
@@ -748,13 +811,16 @@ exports.getMyOrders = async (req, res) => {
     const orders = await Order.find({
       customerId: req.customerId,
       paymentStatus: "paid"
-    }).sort({ createdAt: -1 });
+    }).sort({
+      createdAt: -1
+    });
 
     return res.json({
       success: true,
       count: orders.length,
       orders
     });
+
   } catch (error) {
     console.error("Customer orders error:", error);
 
@@ -764,6 +830,7 @@ exports.getMyOrders = async (req, res) => {
     });
   }
 };
+
 
 // =====================================
 // GET CUSTOMER ORDER DETAILS
@@ -788,6 +855,7 @@ exports.getMyOrderDetails = async (req, res) => {
       success: true,
       order
     });
+
   } catch (error) {
     console.error("Order details error:", error);
 
