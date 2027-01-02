@@ -4,11 +4,14 @@ const Order = require("../models/order");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const { Resend } = require("resend");
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_WAIT_MS = 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
+
+// =====================================
+// CUSTOMER FORMAT
+// =====================================
 
 const formatCustomer = (customer) => ({
   id: customer._id,
@@ -22,6 +25,10 @@ const formatCustomer = (customer) => ({
   updatedAt: customer.updatedAt
 });
 
+// =====================================
+// GENERATE JWT TOKEN
+// =====================================
+
 const generateToken = (customer) => {
   if (!process.env.JWT_SECRET) {
     throw new Error("JWT_SECRET is missing");
@@ -34,6 +41,10 @@ const generateToken = (customer) => {
   );
 };
 
+// =====================================
+// HASH OTP / TOKEN
+// =====================================
+
 const hashValue = (value) =>
   crypto
     .createHash("sha256")
@@ -42,57 +53,125 @@ const hashValue = (value) =>
     )
     .digest("hex");
 
+// =====================================
+// CREATE OTP
+// =====================================
+
 const createOtp = () => crypto.randomInt(100000, 1000000).toString();
 
+// =====================================
+// SEND OTP EMAIL USING BREVO
+// =====================================
+
 const sendOtpEmail = async (email, otp, purpose) => {
-  if (!process.env.RESEND_API_KEY) {
-    throw new Error("RESEND_API_KEY is not configured.");
+  const apiKey = process.env.BREVO_API_KEY;
+  const senderEmail = process.env.BREVO_SENDER_EMAIL;
+  const senderName = process.env.BREVO_SENDER_NAME || "LUXOVIA";
+
+  if (!apiKey) {
+    throw new Error("BREVO_API_KEY is not configured.");
   }
 
-  const resend = new Resend(process.env.RESEND_API_KEY);
+  if (!senderEmail) {
+    throw new Error("BREVO_SENDER_EMAIL is not configured.");
+  }
+
+  if (typeof fetch !== "function") {
+    throw new Error(
+      "This server requires Node.js 18 or newer for the email service."
+    );
+  }
+
   const isRegistration = purpose === "registration";
 
-  const fromEmail =
-    process.env.RESEND_FROM_EMAIL || "onboarding@resend.dev";
+  const subject = isRegistration
+    ? "Verify your LUXOVIA account"
+    : "Your LUXOVIA password reset code";
 
-  const { data, error } = await resend.emails.send({
-    from: `LUXOVIA <${fromEmail}>`,
-    to: email,
+  const textContent = `Your LUXOVIA verification code is ${otp}. It expires in 5 minutes. If you did not request this, ignore this email.`;
 
-    subject: isRegistration
-      ? "Verify your LUXOVIA account"
-      : "Your LUXOVIA password reset code",
+  const htmlContent = `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#222">
 
-    text: `Your LUXOVIA verification code is ${otp}. It expires in 5 minutes. If you did not request this, ignore this email.`,
+      <h2 style="letter-spacing:3px">LUXOVIA</h2>
 
-    html: `
-      <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:28px;color:#222">
-        <h2 style="letter-spacing:3px">LUXOVIA</h2>
+      <p>
+        ${
+          isRegistration
+            ? "Use this code to verify your email address and finish creating your account."
+            : "Use this code to reset your LUXOVIA password."
+        }
+      </p>
 
-        <p>
-          ${
-            isRegistration
-              ? "Use this code to verify your email address and finish creating your account."
-              : "Use this code to reset your LUXOVIA password."
-          }
-        </p>
-
-        <div style="font-size:32px;font-weight:700;letter-spacing:10px;padding:18px;background:#f5f3ee;text-align:center">
-          ${otp}
-        </div>
-
-        <p>This code expires in 5 minutes.</p>
-        <p>Never share this code with anyone.</p>
+      <div style="font-size:32px;font-weight:700;letter-spacing:10px;padding:18px;background:#f5f3ee;text-align:center">
+        ${otp}
       </div>
-    `
-  });
 
-  if (error) {
-    console.error("Resend OTP email error:", error);
-    throw new Error(error.message || "Failed to send OTP email.");
+      <p>This code expires in 5 minutes.</p>
+
+      <p>Never share this code with anyone.</p>
+
+    </div>
+  `;
+
+  const response = await fetch(
+    "https://api.brevo.com/v3/smtp/email",
+    {
+      method: "POST",
+
+      headers: {
+        "api-key": apiKey,
+        accept: "application/json",
+        "content-type": "application/json"
+      },
+
+      body: JSON.stringify({
+        sender: {
+          name: senderName,
+          email: senderEmail
+        },
+
+        to: [
+          {
+            email: email
+          }
+        ],
+
+        subject,
+        textContent,
+        htmlContent
+      })
+    }
+  );
+
+  const responseText = await response.text();
+
+  let result = {};
+
+  try {
+    result = responseText ? JSON.parse(responseText) : {};
+  } catch (_) {
+    result = {
+      message: responseText
+    };
   }
 
-  return data;
+  if (!response.ok) {
+    console.error("Brevo email API error:", {
+      status: response.status,
+      message:
+        result.message ||
+        result.code ||
+        "Brevo rejected the email request."
+    });
+
+    throw new Error(
+      result.message ||
+      `Brevo email request failed (${response.status}).`
+    );
+  }
+
+  return result;
 };
 
 // =====================================
@@ -153,6 +232,7 @@ exports.registerCustomer = async (req, res) => {
     }
 
     const otp = createOtp();
+
     const passwordHash = await bcrypt.hash(String(password), 12);
 
     await PendingCustomer.findOneAndUpdate(
@@ -196,7 +276,8 @@ exports.registerCustomer = async (req, res) => {
 
     return res.status(500).json({
       success: false,
-      message: "Unable to send verification code. Check Resend configuration."
+      message:
+        "Unable to send verification code. Please check Brevo sender settings and try again."
     });
   }
 };
@@ -252,6 +333,7 @@ exports.verifyRegistrationOtp = async (req, res) => {
 
     if (hashValue(otp) !== pending.otpHash) {
       pending.otpAttempts += 1;
+
       await pending.save();
 
       return res.status(400).json({
@@ -304,10 +386,6 @@ exports.verifyRegistrationOtp = async (req, res) => {
 // RESEND REGISTRATION OTP
 // =====================================
 
-// =====================================
-// RESEND REGISTRATION OTP
-// =====================================
-
 exports.resendRegistrationOtp = async (req, res) => {
   try {
     const email = String(req.body.email || "").trim().toLowerCase();
@@ -343,7 +421,7 @@ exports.resendRegistrationOtp = async (req, res) => {
     // Send the new OTP first.
     await sendOtpEmail(email, otp, "registration");
 
-    // Update MongoDB only after successful email delivery request.
+    // Update MongoDB only after Brevo accepts the email request.
     pending.otpHash = hashValue(otp);
     pending.otpExpires = new Date(Date.now() + OTP_TTL_MS);
     pending.otpAttempts = 0;
@@ -365,7 +443,7 @@ exports.resendRegistrationOtp = async (req, res) => {
     });
   }
 };
-  
+
 // =====================================
 // CUSTOMER LOGIN
 // =====================================
@@ -413,7 +491,6 @@ exports.loginCustomer = async (req, res) => {
   }
 };
 
-
 // =====================================
 // FORGOT PASSWORD - SEND OTP
 // =====================================
@@ -446,9 +523,11 @@ exports.forgotPassword = async (req, res) => {
     const otp = createOtp();
 
     customer.passwordResetOtpHash = hashValue(otp);
+
     customer.passwordResetOtpExpires = new Date(
       Date.now() + OTP_TTL_MS
     );
+
     customer.passwordResetOtpAttempts = 0;
 
     await customer.save();
@@ -478,7 +557,6 @@ exports.forgotPassword = async (req, res) => {
     });
   }
 };
-
 
 // =====================================
 // VERIFY FORGOT PASSWORD OTP
@@ -524,6 +602,7 @@ exports.verifyPasswordOtp = async (req, res) => {
       hashValue(otp) !== customer.passwordResetOtpHash
     ) {
       customer.passwordResetOtpAttempts += 1;
+
       await customer.save();
 
       return res.status(400).json({
@@ -561,7 +640,6 @@ exports.verifyPasswordOtp = async (req, res) => {
     });
   }
 };
-
 
 // =====================================
 // RESET PASSWORD
@@ -654,7 +732,6 @@ exports.getCustomerProfile = async (req, res) => {
   }
 };
 
-
 // =====================================
 // UPDATE CUSTOMER PROFILE
 // =====================================
@@ -736,7 +813,6 @@ exports.updateCustomerProfile = async (req, res) => {
   }
 };
 
-
 // =====================================
 // CHANGE CUSTOMER PASSWORD
 // =====================================
@@ -801,7 +877,6 @@ exports.changeCustomerPassword = async (req, res) => {
   }
 };
 
-
 // =====================================
 // GET CUSTOMER ORDERS
 // =====================================
@@ -830,7 +905,6 @@ exports.getMyOrders = async (req, res) => {
     });
   }
 };
-
 
 // =====================================
 // GET CUSTOMER ORDER DETAILS
